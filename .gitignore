@@ -1,0 +1,25 @@
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+credentials*.json
+client_secret*.json
+
+# n8n local data & logs
+.n8n/
+*.sqlite
+*.log
+
+# OS & Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Temporary / backup files
+*.tmp
+*.bak
+~$*

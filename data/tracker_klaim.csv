@@ -1,0 +1,5 @@
+waktu_masuk,order_id,id_pembeli,sku,alasan_klaim,nominal,skor_risiko,jalur,keputusan_akhir,status_stok_rusak,ringkasan_ai
+2026-11-10T09:00:00Z,ORD-091,CUST-103,MGK-KRM-HTM-15,Barang Rusak / Pecah,150000,55,KUNING,DITOLAK,TIDAK,Foto tidak menampilkan segel paket
+2026-11-18T11:30:00Z,ORD-095,CUST-103,PRG-KRM-PTH-20,Salah Kirim Produk,180000,70,KUNING,DITOLAK,TIDAK,Bukti foto meragukan
+2026-11-25T14:15:00Z,ORD-098,CUST-103,VAS-KCA-BNG-25,Barang Rusak / Pecah,120000,85,MERAH,DITOLAK,TIDAK,Foto bertentangan dengan produk katalog
+2026-12-01T10:00:00Z,ORD-004,CUST-104,VAS-KCA-BNG-25,Barang Rusak / Pecah,120000,0,HIJAU,DISETUJUI,PERLU_CEK_GUDANG,Kerusakan vas kaca terlihat jelas dan cocok dengan katalog

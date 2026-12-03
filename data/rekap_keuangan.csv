@@ -1,0 +1,2 @@
+tanggal,order_id,jalur,keputusan,nominal_refund,keterangan
+2026-12-01,ORD-004,HIJAU,DISETUJUI,120000,Refund disetujui otomatis (risiko rendah)

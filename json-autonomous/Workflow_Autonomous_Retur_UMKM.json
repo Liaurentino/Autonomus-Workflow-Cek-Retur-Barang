@@ -1,0 +1,819 @@
+﻿{
+    "name":  "Autonomous Retur, Klaim \u0026 Fraud Triage - Toko UMKM",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "formTitle":  "Form Pengajuan Retur \u0026 Klaim - Toko Lentera Home",
+                                         "formDescription":  "Silakan masukkan Nomor Pesanan, pilih alasan klaim, dan unggah foto bukti (foto resi, segel paket, atau kondisi barang).",
+                                         "formFields":  {
+                                                            "values":  [
+                                                                           {
+                                                                               "fieldLabel":  "Order ID",
+                                                                               "placeholder":  "Contoh: ORD-001",
+                                                                               "requiredField":  true
+                                                                           },
+                                                                           {
+                                                                               "fieldLabel":  "Alasan Klaim",
+                                                                               "fieldType":  "dropdown",
+                                                                               "fieldOptions":  {
+                                                                                                    "values":  [
+                                                                                                                   {
+                                                                                                                       "option":  "Barang Rusak / Pecah"
+                                                                                                                   },
+                                                                                                                   {
+                                                                                                                       "option":  "Salah Kirim Produk"
+                                                                                                                   },
+                                                                                                                   {
+                                                                                                                       "option":  "Tidak Sesuai Deskripsi"
+                                                                                                                   },
+                                                                                                                   {
+                                                                                                                       "option":  "Barang Kurang / Tidak Lengkap"
+                                                                                                                   }
+                                                                                                               ]
+                                                                                                },
+                                                                               "requiredField":  true
+                                                                           },
+                                                                           {
+                                                                               "fieldLabel":  "Foto Bukti",
+                                                                               "fieldType":  "file",
+                                                                               "multipleFiles":  false,
+                                                                               "acceptFileTypes":  ".jpg,.jpeg,.png,.webp",
+                                                                               "requiredField":  true
+                                                                           }
+                                                                       ]
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-form-trigger",
+                      "name":  "Form Pengajuan Retur",
+                      "type":  "n8n-nodes-base.formTrigger",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -960,
+                                       200
+                                   ],
+                      "webhookId":  "form-retur-umkm"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "read",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_MASTER_ORDERS_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "master_orders",
+                                                           "mode":  "name"
+                                                       },
+                                         "filtersUI":  {
+                                                           "values":  [
+                                                                          {
+                                                                              "lookupColumn":  "order_id",
+                                                                              "lookupValue":  "={{ $json[\u0027Order ID\u0027] }}"
+                                                                          }
+                                                                      ]
+                                                       },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-get-order",
+                      "name":  "Lookup Pesanan",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       -720,
+                                       200
+                                   ],
+                      "alwaysOutputData":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "read",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_TRACKER_KLAIM_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "tracker_klaim",
+                                                           "mode":  "name"
+                                                       },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-get-tracker",
+                      "name":  "Cek Tracker Klaim",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       -480,
+                                       200
+                                   ],
+                      "alwaysOutputData":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const formItem = $(\u0027Form Pengajuan Retur\u0027).first();\nconst form = formItem.json;\nconst order = $(\u0027Lookup Pesanan\u0027).first()?.json || {};\nconst trackerRows = $(\u0027Cek Tracker Klaim\u0027).all().map(i =\u003e i.json).filter(r =\u003e r \u0026\u0026 r.order_id);\n\nconst orderId = String(form[\u0027Order ID\u0027] || \u0027\u0027).trim();\nconst alasan = String(form[\u0027Alasan Klaim\u0027] || \u0027\u0027).trim();\nconst binaryKeys = Object.keys(formItem.binary || {});\nconst hasPhoto = binaryKeys.length \u003e 0;\n\nconst errors = [];\nif (!order.order_id) errors.push(`Order ID ${orderId} tidak ditemukan di data pesanan.`);\n\nconst isDuplicate = trackerRows.some(r =\u003e String(r.order_id).trim() === orderId);\nif (isDuplicate) errors.push(`Order ID ${orderId} sudah pernah diajukan klaim sebelumnya (anti-duplikasi).`);\n\nif (!hasPhoto) errors.push(\u0027Foto bukti wajib diunggah.\u0027);\n\nlet daysSinceDelivered = 0;\nif (order.tgl_diterima) {\n  const d = new Date(order.tgl_diterima);\n  if (!isNaN(d.getTime())) {\n    daysSinceDelivered = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));\n    if (daysSinceDelivered \u003e 7) {\n      errors.push(`Melewati batas masa retur 7 hari (diterima ${daysSinceDelivered} hari lalu).`);\n    }\n  }\n}\n\n// Hitung klaim bermasalah (30 hari terakhir) untuk akun pembeli\nconst now = Date.now();\nconst thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;\nconst klaimBermasalah30d = trackerRows.filter(r =\u003e {\n  if (String(r.id_pembeli) !== String(order.id_pembeli)) return false;\n  const t = new Date(r.waktu_masuk || Date.now()).getTime();\n  const within30d = isNaN(t) ? true : (now - t) \u003c= thirtyDaysMs;\n  const bermasalah = [\u0027DITOLAK\u0027, \u0027MERAH\u0027, \u0027KUNING\u0027].includes(String(r.keputusan_akhir || \u0027\u0027).toUpperCase()) || [\u0027MERAH\u0027, \u0027KUNING\u0027].includes(String(r.jalur || \u0027\u0027).toUpperCase());\n  return within30d \u0026\u0026 bermasalah;\n}).length;\n\nreturn [{\n  json: {\n    valid: errors.length === 0,\n    alasan_gagal: errors.join(\u0027 | \u0027),\n    waktu_masuk: new Date().toISOString(),\n    tanggal: new Date().toISOString().slice(0, 10),\n    order_id: orderId,\n    alasan_klaim: alasan,\n    id_pembeli: order.id_pembeli || \u0027-\u0027,\n    nama_pembeli: order.nama_pembeli || \u0027-\u0027,\n    email_pembeli: order.email_pembeli || \u0027\u0027,\n    sku: order.sku || \u0027-\u0027,\n    nama_produk: order.nama_produk || \u0027-\u0027,\n    deskripsi_produk: order.deskripsi_produk || \u0027-\u0027,\n    nominal: Number(order.nominal || 0),\n    tgl_diterima: order.tgl_diterima || \u0027-\u0027,\n    klaim_bermasalah_30d: klaimBermasalah30d,\n    binary_key: binaryKeys[0] || \u0027\u0027\n  },\n  binary: formItem.binary || {}\n}];"
+                                     },
+                      "id":  "node-poka-yoke",
+                      "name":  "Poka-Yoke Validasi \u0026 Histori",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       -240,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "leftValue":  "",
+                                                                            "typeValidation":  "strict"
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "cond-valid",
+                                                                                   "leftValue":  "={{ $json.valid }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-if-valid",
+                      "name":  "Lolos Validasi Awal?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       0,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "sendTo":  "cs.toko@example.com",
+                                         "subject":  "=[POKA-YOKE DITOLAK] Pengajuan Retur {{ $json.order_id }} Tidak Memenuhi Syarat",
+                                         "message":  "=Halo Tim CS,\n\nPengajuan retur berikut otomatis tertahan pada tahap validasi awal (Poka-Yoke):\n\n- Order ID: {{ $json.order_id }}\n- Pembeli: {{ $json.nama_pembeli }}\n- Alasan Klaim: {{ $json.alasan_klaim }}\n- Penyebab Ditolak / Perlu Revisi: {{ $json.alasan_gagal }}\n\nDraf balasan ke pembeli:\n\"Halo Kak {{ $json.nama_pembeli }}, pengajuan retur untuk pesanan {{ $json.order_id }} belum dapat kami proses karena: {{ $json.alasan_gagal }}. Mohon periksa kembali data atau lengkapi syarat pengajuan. Terima kasih.\"",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-mail-invalid",
+                      "name":  "Notif Gagal Validasi ke CS",
+                      "type":  "n8n-nodes-base.gmail",
+                      "typeVersion":  2.1,
+                      "position":  [
+                                       240,
+                                       420
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const data = $input.first().json;\nconst binKey = data.binary_key;\nconst binMeta = $input.first().binary[binKey];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, binKey);\nconst base64Img = buffer.toString(\u0027base64\u0027);\nconst mimeType = binMeta.mimeType || \u0027image/jpeg\u0027;\n\nconst prompt = `Kamu adalah auditor verifikasi bukti foto retur toko UMKM peralatan dapur (keramik \u0026 kaca).\n\nDATA PESANAN:\n- Produk Asli: ${data.nama_produk}\n- Deskripsi Katalog: ${data.deskripsi_produk}\n- Alasan Klaim Pembeli: ${data.alasan_klaim}\n\nATURAN KETAT (ANTI-FALSE POSITIVE):\n1. DILARANG menebak. Jika foto buram, gelap, terlalu jauh, atau keyakinanmu \u003c 0.85, WAJIB isi kesesuaian = \"TIDAK_PASTI\".\n2. Perbedaan pencahayaan/warna tipis bukan bukti fraud.\n3. Evaluasi 2 hal:\n   - kesesuaian: \"MENDUKUNG\" (produk cocok katalog \u0026 kerusakan/alasan terlihat jelas), \"BERTENTANGAN\" (produk jelas beda / tidak ada kerusakan padahal klaim pecah), atau \"TIDAK_PASTI\".\n   - integritas: \"UTUH\" (foto wajar \u0026 segel/paket terlihat), \"SEGEL_TIDAK_TERLIHAT\" (hanya foto barang tanpa segel/resi), atau \"TERINDIKASI_MANIPULASI\" (foto tampak diedit/terpotong mencurigakan).\n4. Kembalikan HANYA JSON valid dengan skema:\n{\n  \"kesesuaian\": \"MENDUKUNG | BERTENTANGAN | TIDAK_PASTI\",\n  \"integritas\": \"UTUH | SEGEL_TIDAK_TERLIHAT | TERINDIKASI_MANIPULASI\",\n  \"confidence\": 0.0,\n  \"ringkasan_ai\": \"ringkasan objektif 1-2 kalimat tentang apa yang terlihat di foto\"\n}`;\n\nreturn [{\n  json: {\n    ...data,\n    gemini_body: {\n      contents: [\n        {\n          parts: [\n            { text: prompt },\n            {\n              inline_data: {\n                mime_type: mimeType,\n                data: base64Img\n              }\n            }\n          ]\n        }\n      ],\n      generationConfig: {\n        temperature: 0,\n        responseMimeType: \u0027application/json\u0027\n      }\n    }\n  }\n}];"
+                                     },
+                      "id":  "node-prep-gemini",
+                      "name":  "Siapkan Payload Gemini Vision",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       240,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ $json.gemini_body }}",
+                                         "options":  {
+
+                                                     },
+                                         "authentication":  "predefinedCredentialType",
+                                         "nodeCredentialType":  "googlePalmApi"
+                                     },
+                      "id":  "node-gemini-http",
+                      "name":  "Gemini Vision AI",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       480,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const ctx = $(\u0027Siapkan Payload Gemini Vision\u0027).first().json;\nconst rawResp = $input.first().json;\n\nlet ai = {\n  kesesuaian: \u0027TIDAK_PASTI\u0027,\n  integritas: \u0027SEGEL_TIDAK_TERLIHAT\u0027,\n  confidence: 0.5,\n  ringkasan_ai: \u0027Gagal membaca respons AI, diteruskan ke Owner untuk pemeriksaan manual.\u0027\n};\n\ntry {\n  const text = rawResp?.candidates?.[0]?.content?.parts?.[0]?.text || \u0027\u0027;\n  const parsed = JSON.parse(text);\n  ai = {\n    kesesuaian: String(parsed.kesesuaian || \u0027TIDAK_PASTI\u0027).toUpperCase(),\n    integritas: String(parsed.integritas || \u0027SEGEL_TIDAK_TERLIHAT\u0027).toUpperCase(),\n    confidence: Number(parsed.confidence ?? 0.5),\n    ringkasan_ai: String(parsed.ringkasan_ai || \u0027-\u0027)\n  };\n} catch (e) {}\n\n// 1. Hitung Skor Risiko Fraud (3 Faktor Murni, Total 0-100)\nconst historiCount = Number(ctx.klaim_bermasalah_30d || 0);\nconst skorHistori = historiCount === 0 ? 0 : (historiCount \u003c= 2 ? 15 : 30);\nconst skorKesesuaian = ai.kesesuaian === \u0027BERTENTANGAN\u0027 ? 40 : 0;\nconst skorIntegritas = ai.integritas === \u0027TERINDIKASI_MANIPULASI\u0027 ? 30 : (ai.integritas === \u0027SEGEL_TIDAK_TERLIHAT\u0027 ? 15 : 0);\nconst skorTotal = skorHistori + skorKesesuaian + skorIntegritas;\n\n// 2. Fail-Safe Anti-False Positive \u0026 1 Batas Nominal (Rp500.000)\nconst nominal = Number(ctx.nominal || 0);\nconst isUncertain = ai.kesesuaian === \u0027TIDAK_PASTI\u0027 || ai.confidence \u003c 0.85;\n\nlet jalur = \u0027KUNING\u0027;\nlet alasanJalur = \u0027\u0027;\nif (isUncertain) {\n  jalur = \u0027KUNING\u0027;\n  alasanJalur = \u0027Hasil AI Tidak Pasti / confidence \u003c 0.85 (Fail-Safe anti salah tolak)\u0027;\n} else if (skorTotal \u003e= 80 \u0026\u0026 ai.confidence \u003e= 0.90) {\n  jalur = \u0027MERAH\u0027;\n  alasanJalur = \u0027Skor risiko tinggi (\u003e=80) dan bukti bertentangan dengan keyakinan tinggi\u0027;\n} else if (skorTotal \u003c 30 \u0026\u0026 nominal \u003c 500000) {\n  jalur = \u0027HIJAU\u0027;\n  alasanJalur = \u0027Risiko rendah (\u003c30) dan nominal di bawah Rp500.000\u0027;\n} else {\n  jalur = \u0027KUNING\u0027;\n  alasanJalur = nominal \u003e= 500000 ? \u0027Nominal transaksi \u003e= Rp500.000 (butuh persetujuan Owner)\u0027 : \u0027Skor risiko berada pada rentang ragu (30-79)\u0027;\n}\n\nconst keputusanAwal = jalur === \u0027HIJAU\u0027 ? \u0027DISETUJUI\u0027 : (jalur === \u0027MERAH\u0027 ? \u0027DITOLAK\u0027 : \u0027MENUNGGU_OWNER\u0027);\nconst statusStokRusak = jalur === \u0027HIJAU\u0027 ? \u0027PERLU_CEK_GUDANG\u0027 : \u0027TIDAK\u0027;\n\nconst drafBalasan = jalur === \u0027HIJAU\u0027\n  ? `Halo Kak ${ctx.nama_pembeli}, mohon maaf atas ketidaknyamanannya. Pengajuan retur untuk pesanan ${ctx.order_id} (${ctx.nama_produk}) telah kami SETUJUI. Silakan ikuti instruksi pengembalian/refund pada platform. Terima kasih.`\n  : `Halo Kak ${ctx.nama_pembeli}, setelah kami periksa bukti foto untuk pesanan ${ctx.order_id} (${ctx.nama_produk}), pengajuan retur belum dapat kami setujui karena: ${ai.ringkasan_ai}. Kami telah melampirkan bukti katalog pada pengajuan banding platform.`;\n\nreturn [{\n  json: {\n    waktu_masuk: ctx.waktu_masuk,\n    tanggal: ctx.tanggal,\n    order_id: ctx.order_id,\n    id_pembeli: ctx.id_pembeli,\n    nama_pembeli: ctx.nama_pembeli,\n    email_pembeli: ctx.email_pembeli,\n    sku: ctx.sku,\n    nama_produk: ctx.nama_produk,\n    alasan_klaim: ctx.alasan_klaim,\n    nominal,\n    klaim_bermasalah_30d: historiCount,\n    ai_kesesuaian: ai.kesesuaian,\n    ai_integritas: ai.integritas,\n    ai_confidence: ai.confidence,\n    ringkasan_ai: ai.ringkasan_ai,\n    skor_risiko: skorTotal,\n    jalur,\n    alasan_jalur: alasanJalur,\n    keputusan_akhir: keputusanAwal,\n    status_stok_rusak: statusStokRusak,\n    draf_balasan: drafBalasan\n  }\n}];"
+                                     },
+                      "id":  "node-risk-scoring",
+                      "name":  "Hybrid Risk Scoring \u0026 Routing",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       720,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "rules":  {
+                                                       "values":  [
+                                                                      {
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "caseSensitive":  true,
+                                                                                                             "leftValue":  "",
+                                                                                                             "typeValidation":  "strict"
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "leftValue":  "={{ $json.jalur }}",
+                                                                                                                    "rightValue":  "HIJAU",
+                                                                                                                    "operator":  {
+                                                                                                                                     "type":  "string",
+                                                                                                                                     "operation":  "equals"
+                                                                                                                                 }
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         },
+                                                                          "renameOutput":  true,
+                                                                          "outputKey":  "HIJAU"
+                                                                      },
+                                                                      {
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "caseSensitive":  true,
+                                                                                                             "leftValue":  "",
+                                                                                                             "typeValidation":  "strict"
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "leftValue":  "={{ $json.jalur }}",
+                                                                                                                    "rightValue":  "KUNING",
+                                                                                                                    "operator":  {
+                                                                                                                                     "type":  "string",
+                                                                                                                                     "operation":  "equals"
+                                                                                                                                 }
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         },
+                                                                          "renameOutput":  true,
+                                                                          "outputKey":  "KUNING"
+                                                                      },
+                                                                      {
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "caseSensitive":  true,
+                                                                                                             "leftValue":  "",
+                                                                                                             "typeValidation":  "strict"
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "leftValue":  "={{ $json.jalur }}",
+                                                                                                                    "rightValue":  "MERAH",
+                                                                                                                    "operator":  {
+                                                                                                                                     "type":  "string",
+                                                                                                                                     "operation":  "equals"
+                                                                                                                                 }
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         },
+                                                                          "renameOutput":  true,
+                                                                          "outputKey":  "MERAH"
+                                                                      }
+                                                                  ]
+                                                   },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-switch-jalur",
+                      "name":  "Routing 3 Jalur",
+                      "type":  "n8n-nodes-base.switch",
+                      "typeVersion":  3.2,
+                      "position":  [
+                                       960,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "append",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_TRACKER_KLAIM_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "tracker_klaim",
+                                                           "mode":  "name"
+                                                       },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "waktu_masuk":  "={{ $json.waktu_masuk }}",
+                                                                       "order_id":  "={{ $json.order_id }}",
+                                                                       "id_pembeli":  "={{ $json.id_pembeli }}",
+                                                                       "sku":  "={{ $json.sku }}",
+                                                                       "alasan_klaim":  "={{ $json.alasan_klaim }}",
+                                                                       "nominal":  "={{ $json.nominal }}",
+                                                                       "skor_risiko":  "={{ $json.skor_risiko }}",
+                                                                       "jalur":  "HIJAU",
+                                                                       "keputusan_akhir":  "DISETUJUI",
+                                                                       "status_stok_rusak":  "PERLU_CEK_GUDANG",
+                                                                       "ringkasan_ai":  "={{ $json.ringkasan_ai }}"
+                                                                   }
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-log-hijau",
+                      "name":  "Catat Tracker (Hijau)",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1240,
+                                       -100
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "append",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_REKAP_KEUANGAN_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "rekap_keuangan",
+                                                           "mode":  "name"
+                                                       },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "tanggal":  "={{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.tanggal }}",
+                                                                       "order_id":  "={{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.order_id }}",
+                                                                       "jalur":  "HIJAU",
+                                                                       "keputusan":  "DISETUJUI",
+                                                                       "nominal_refund":  "={{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.nominal }}",
+                                                                       "keterangan":  "Disetujui otomatis (risiko rendah \u003c Rp500.000)"
+                                                                   }
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-keu-hijau",
+                      "name":  "Catat Keuangan (Hijau)",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1480,
+                                       -100
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "sendTo":  "cs.toko@example.com",
+                                         "subject":  "=[JALUR HIJAU - SETUJU OTOMATIS] Order {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.order_id }}",
+                                         "message":  "=Halo Tim CS \u0026 Gudang,\n\nKlaim berikut lolos Jalur Hijau (Risiko Rendah):\n- Order ID: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.order_id }}\n- Produk: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.nama_produk }}\n- Nominal: Rp{{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.nominal }}\n- Skor Risiko: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.skor_risiko }}/100\n- Analisis AI: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.ringkasan_ai }}\n\nDraf balasan siap kirim di platform:\n{{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.draf_balasan }}\n\nCatatan Gudang: Cek barang retur fisik (jika dikembalikan) \u0026 tandai stok rusak.",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-mail-hijau",
+                      "name":  "Kirim Draf Setuju ke CS",
+                      "type":  "n8n-nodes-base.gmail",
+                      "typeVersion":  2.1,
+                      "position":  [
+                                       1720,
+                                       -100
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "sendAndWait",
+                                         "sendTo":  "owner.toko@example.com",
+                                         "subject":  "=[JALUR KUNING - BUTUH KEPUTUSAN OWNER] Order {{ $json.order_id }} (Rp{{ $json.nominal }})",
+                                         "message":  "=Halo Owner,\n\nKlaim berikut masuk Jalur Kuning (Human-in-the-Loop):\n\n- Order ID: {{ $json.order_id }}\n- Pembeli: {{ $json.nama_pembeli }} (Histori klaim bermasalah 30 hari: {{ $json.klaim_bermasalah_30d }}x)\n- Produk: {{ $json.nama_produk }} ({{ $json.sku }})\n- Alasan Klaim: {{ $json.alasan_klaim }}\n- Nominal: Rp{{ $json.nominal }}\n- Skor Risiko Fraud: {{ $json.skor_risiko }}/100\n- Status AI: {{ $json.ai_kesesuaian }} | Integritas: {{ $json.ai_integritas }} | Confidence: {{ $json.ai_confidence }}\n- Alasan Masuk Kuning: {{ $json.alasan_jalur }}\n- Ringkasan AI: {{ $json.ringkasan_ai }}\n\nSilakan klik tombol di bawah untuk memutuskan:",
+                                         "responseType":  "approval",
+                                         "approvalOptions":  {
+                                                                 "values":  {
+                                                                                "approvalType":  "double",
+                                                                                "approveLabel":  "Setujui Klaim",
+                                                                                "disapproveLabel":  "Tolak Klaim"
+                                                                            }
+                                                             },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-hitl-owner",
+                      "name":  "Approval Owner (HITL)",
+                      "type":  "n8n-nodes-base.gmail",
+                      "typeVersion":  2.1,
+                      "position":  [
+                                       1240,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const base = $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json;\nconst resp = $input.first().json;\nconst approved = Boolean(resp?.data?.approved);\nconst keputusan = approved ? \u0027DISETUJUI\u0027 : \u0027DITOLAK\u0027;\nreturn [{\n  json: {\n    ...base,\n    approved,\n    keputusan_akhir: keputusan,\n    status_stok_rusak: approved ? \u0027PERLU_CEK_GUDANG\u0027 : \u0027TIDAK\u0027,\n    nominal_refund: approved ? base.nominal : 0,\n    keterangan_keu: approved ? \u0027Disetujui Owner (Jalur Kuning HITL)\u0027 : \u0027Ditolak Owner (Jalur Kuning HITL)\u0027\n  }\n}];"
+                                     },
+                      "id":  "node-format-hitl",
+                      "name":  "Format Keputusan Owner",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1480,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "append",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_TRACKER_KLAIM_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "tracker_klaim",
+                                                           "mode":  "name"
+                                                       },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "waktu_masuk":  "={{ $json.waktu_masuk }}",
+                                                                       "order_id":  "={{ $json.order_id }}",
+                                                                       "id_pembeli":  "={{ $json.id_pembeli }}",
+                                                                       "sku":  "={{ $json.sku }}",
+                                                                       "alasan_klaim":  "={{ $json.alasan_klaim }}",
+                                                                       "nominal":  "={{ $json.nominal }}",
+                                                                       "skor_risiko":  "={{ $json.skor_risiko }}",
+                                                                       "jalur":  "KUNING",
+                                                                       "keputusan_akhir":  "={{ $json.keputusan_akhir }}",
+                                                                       "status_stok_rusak":  "={{ $json.status_stok_rusak }}",
+                                                                       "ringkasan_ai":  "={{ $json.ringkasan_ai }}"
+                                                                   }
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-log-kuning",
+                      "name":  "Catat Tracker (Kuning)",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1720,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "append",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_REKAP_KEUANGAN_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "rekap_keuangan",
+                                                           "mode":  "name"
+                                                       },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "tanggal":  "={{ $(\u0027Format Keputusan Owner\u0027).first().json.tanggal }}",
+                                                                       "order_id":  "={{ $(\u0027Format Keputusan Owner\u0027).first().json.order_id }}",
+                                                                       "jalur":  "KUNING",
+                                                                       "keputusan":  "={{ $(\u0027Format Keputusan Owner\u0027).first().json.keputusan_akhir }}",
+                                                                       "nominal_refund":  "={{ $(\u0027Format Keputusan Owner\u0027).first().json.nominal_refund }}",
+                                                                       "keterangan":  "={{ $(\u0027Format Keputusan Owner\u0027).first().json.keterangan_keu }}"
+                                                                   }
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-keu-kuning",
+                      "name":  "Catat Keuangan (Kuning)",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1960,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "sendTo":  "cs.toko@example.com",
+                                         "subject":  "=[KEPUTUSAN OWNER: {{ $(\u0027Format Keputusan Owner\u0027).first().json.keputusan_akhir }}] Order {{ $(\u0027Format Keputusan Owner\u0027).first().json.order_id }}",
+                                         "message":  "=Halo Tim CS,\n\nOwner telah memutuskan klaim Jalur Kuning:\n- Order ID: {{ $(\u0027Format Keputusan Owner\u0027).first().json.order_id }}\n- Keputusan Owner: {{ $(\u0027Format Keputusan Owner\u0027).first().json.keputusan_akhir }}\n- Nominal Refund: Rp{{ $(\u0027Format Keputusan Owner\u0027).first().json.nominal_refund }}\n- Status Stok Rusak: {{ $(\u0027Format Keputusan Owner\u0027).first().json.status_stok_rusak }}\n\nSilakan eksekusi keputusan dan balas pembeli di platform.",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-mail-kuning",
+                      "name":  "Kirim Hasil Owner ke CS",
+                      "type":  "n8n-nodes-base.gmail",
+                      "typeVersion":  2.1,
+                      "position":  [
+                                       2200,
+                                       120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "append",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "YOUR_TRACKER_KLAIM_SHEET_ID",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "tracker_klaim",
+                                                           "mode":  "name"
+                                                       },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "waktu_masuk":  "={{ $json.waktu_masuk }}",
+                                                                       "order_id":  "={{ $json.order_id }}",
+                                                                       "id_pembeli":  "={{ $json.id_pembeli }}",
+                                                                       "sku":  "={{ $json.sku }}",
+                                                                       "alasan_klaim":  "={{ $json.alasan_klaim }}",
+                                                                       "nominal":  "={{ $json.nominal }}",
+                                                                       "skor_risiko":  "={{ $json.skor_risiko }}",
+                                                                       "jalur":  "MERAH",
+                                                                       "keputusan_akhir":  "DITOLAK",
+                                                                       "status_stok_rusak":  "TIDAK",
+                                                                       "ringkasan_ai":  "={{ $json.ringkasan_ai }}"
+                                                                   }
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-log-merah",
+                      "name":  "Catat Tracker (Merah)",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1240,
+                                       340
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "sendTo":  "cs.toko@example.com",
+                                         "subject":  "=[JALUR MERAH - TOLAK \u0026 BAHAN BANDING] Order {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.order_id }}",
+                                         "message":  "=Halo Tim CS,\n\nKlaim berikut masuk Jalur Merah (Bukti Bertentangan / Risiko Fraud Tinggi):\n- Order ID: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.order_id }}\n- Produk: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.nama_produk }}\n- Skor Risiko: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.skor_risiko }}/100\n- Histori Klaim Bermasalah (30 Hari): {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.klaim_bermasalah_30d }}x\n- Analisis AI: {{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.ringkasan_ai }}\n\nPaket Bahan Banding \u0026 Draf Balasan untuk Platform:\n{{ $(\u0027Hybrid Risk Scoring \u0026 Routing\u0027).first().json.draf_balasan }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "node-mail-merah",
+                      "name":  "Kirim Bahan Banding ke CS",
+                      "type":  "n8n-nodes-base.gmail",
+                      "typeVersion":  2.1,
+                      "position":  [
+                                       1480,
+                                       340
+                                   ]
+                  }
+              ],
+    "connections":  {
+                        "Form Pengajuan Retur":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Lookup Pesanan",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Lookup Pesanan":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Cek Tracker Klaim",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Cek Tracker Klaim":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Poka-Yoke Validasi \u0026 Histori",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Poka-Yoke Validasi \u0026 Histori":  {
+                                                                  "main":  [
+                                                                               [
+                                                                                   {
+                                                                                       "node":  "Lolos Validasi Awal?",
+                                                                                       "type":  "main",
+                                                                                       "index":  0
+                                                                                   }
+                                                                               ]
+                                                                           ]
+                                                              },
+                        "Lolos Validasi Awal?":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Siapkan Payload Gemini Vision",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ],
+                                                                  [
+                                                                      {
+                                                                          "node":  "Notif Gagal Validasi ke CS",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Siapkan Payload Gemini Vision":  {
+                                                              "main":  [
+                                                                           [
+                                                                               {
+                                                                                   "node":  "Gemini Vision AI",
+                                                                                   "type":  "main",
+                                                                                   "index":  0
+                                                                               }
+                                                                           ]
+                                                                       ]
+                                                          },
+                        "Gemini Vision AI":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "node":  "Hybrid Risk Scoring \u0026 Routing",
+                                                                      "type":  "main",
+                                                                      "index":  0
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "Hybrid Risk Scoring \u0026 Routing":  {
+                                                                   "main":  [
+                                                                                [
+                                                                                    {
+                                                                                        "node":  "Routing 3 Jalur",
+                                                                                        "type":  "main",
+                                                                                        "index":  0
+                                                                                    }
+                                                                                ]
+                                                                            ]
+                                                               },
+                        "Routing 3 Jalur":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Catat Tracker (Hijau)",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ],
+                                                             [
+                                                                 {
+                                                                     "node":  "Approval Owner (HITL)",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ],
+                                                             [
+                                                                 {
+                                                                     "node":  "Catat Tracker (Merah)",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Catat Tracker (Hijau)":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Catat Keuangan (Hijau)",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Catat Keuangan (Hijau)":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Kirim Draf Setuju ke CS",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Approval Owner (HITL)":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Format Keputusan Owner",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Format Keputusan Owner":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Catat Tracker (Kuning)",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Catat Tracker (Kuning)":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Catat Keuangan (Kuning)",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Catat Keuangan (Kuning)":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Kirim Hasil Owner ke CS",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Catat Tracker (Merah)":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Kirim Bahan Banding ke CS",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1"
+                 },
+    "pinData":  {
+
+                }
+}

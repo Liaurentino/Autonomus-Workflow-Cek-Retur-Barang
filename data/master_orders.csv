@@ -1,0 +1,5 @@
+order_id,id_pembeli,nama_pembeli,email_pembeli,sku,nama_produk,deskripsi_produk,nominal,tgl_diterima
+ORD-001,CUST-101,Andi Pratama,andi.test@example.com,PRG-KRM-PTH-20,Piring Keramik Putih 20cm,Piring makan keramik warna putih polos diameter 20cm bahan keramik glossy,180000,2026-12-01
+ORD-002,CUST-102,Siti Rahma,siti.test@example.com,SET-GLS-KCA-06,Set 6 Gelas Kaca Kristal,Satu set isi 6 gelas minum bahan kaca bening motif garis vertikal,650000,2026-12-01
+ORD-003,CUST-103,Budi Santoso,budi.test@example.com,MGK-KRM-HTM-15,Mangkok Keramik Hitam 15cm,Mangkok sup keramik warna hitam matte diameter 15cm,150000,2026-12-01
+ORD-004,CUST-104,Dewi Lestari,dewi.test@example.com,VAS-KCA-BNG-25,Vas Bunga Kaca Bening 25cm,Vas bunga dekorasi meja bahan kaca transparan tinggi 25cm,120000,2026-11-30
