@@ -24,7 +24,7 @@ Alur otomatis dirancang dalam **1 workflow utama n8n** dengan pendekatan **Hybri
 ## Struktur Folder Repository
 
 ```text
-Autonomus-Workflow-Penjualan/
+Autonomus-Workflow-Cek-Retur-Barang/
 ├── json-autonomous/
 │   └── Workflow_Autonomous_Retur_UMKM.json     # File workflow n8n siap import (sanitized)
 ├── data/
