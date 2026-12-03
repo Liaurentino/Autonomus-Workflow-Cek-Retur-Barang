@@ -25,6 +25,9 @@ Alur otomatis dirancang dalam **1 workflow utama n8n** dengan pendekatan **Hybri
 
 ```text
 Autonomus-Workflow-Cek-Retur-Barang/
+├── n8n-installation/
+│   ├── docker-compose.yml                      # Konfigurasi Docker Compose untuk menjalankan n8n lokal
+│   └── README.md                               # Panduan instalasi & menjalankan n8n (Docker / Node.js)
 ├── json-autonomous/
 │   └── Workflow_Autonomous_Retur_UMKM.json     # File workflow n8n siap import (sanitized)
 ├── data/
@@ -39,8 +42,8 @@ Autonomus-Workflow-Cek-Retur-Barang/
 ```
 
 ## Cara Cepat Menjalankan
-Lihat panduan lengkap langkah demi langkah (setup Google Sheets, import workflow ke n8n, konfigurasi kredensial, dan 4 skenario uji coba) di:
-**[docs/CARA_MENGGUNAKAN.md](docs/CARA_MENGGUNAKAN.md)**
+1. **Pasang & jalankan n8n lokal (via Docker):** lihat **[n8n-installation/README.md](n8n-installation/README.md)**
+2. **Import workflow, setup Google Sheets & jalankan 4 skenario demo:** lihat **[docs/CARA_MENGGUNAKAN.md](docs/CARA_MENGGUNAKAN.md)**
 
 ## Tim Penyusun
 - **Liaurentino** (2410512107)
