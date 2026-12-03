@@ -31,9 +31,6 @@ Autonomus-Workflow-Penjualan/
 │   ├── master_orders.csv                       # Dummy data pesanan & katalog SKU
 │   ├── tracker_klaim.csv                       # Dummy data histori klaim & status stok rusak
 │   └── rekap_keuangan.csv                      # Template rekap keuangan sederhana
-├── diagrams/
-│   ├── BPMN_AS_IS_Retur_UMKM_Marketplace.drawio            # Diagram BPMN 2.0 AS-IS
-│   └── BPMN_TO_BE_Autonomous_Retur_UMKM_Marketplace.drawio # Diagram BPMN 2.0 TO-BE
 ├── docs/
 │   └── CARA_MENGGUNAKAN.md                     # Panduan lengkap setup n8n & 4 skenario demo
 ├── .env.example                                # Template variabel konfigurasi (tanpa rahasia)
