@@ -4,7 +4,7 @@
     {
       "parameters": {
         "formTitle": "Form Pengajuan Retur & Klaim - Toko Lentera Home",
-        "formDescription": "Silakan masukkan Nomor Pesanan, pilih alasan klaim, dan unggah foto bukti (foto resi, segel paket, atau kondisi barang).",
+        "formDescription": "Silakan masukkan Nomor Pesanan, tuliskan keluhan/alasan klaim, dan unggah foto bukti (foto resi, segel paket, atau kondisi barang).",
         "formFields": {
           "values": [
             {
@@ -14,24 +14,9 @@
             },
             {
               "fieldLabel": "Alasan Klaim",
-              "fieldType": "dropdown",
-              "fieldOptions": {
-                "values": [
-                  {
-                    "option": "Barang Rusak / Pecah"
-                  },
-                  {
-                    "option": "Salah Kirim Produk"
-                  },
-                  {
-                    "option": "Tidak Sesuai Deskripsi"
-                  },
-                  {
-                    "option": "Barang Kurang / Tidak Lengkap"
-                  }
-                ]
-              },
-              "requiredField": true
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "Contoh: Paket datang kardus penyok dan piring keramik di dalamnya pecah saat dibuka..."
             },
             {
               "fieldLabel": "Foto Bukti",
