@@ -3,230 +3,98 @@
   "nodes": [
     {
       "parameters": {
-        "formTitle": "Form Pengajuan Retur & Klaim - Toko Lentera Home",
-        "formDescription": "Silakan masukkan Nomor Pesanan, tuliskan keluhan/alasan klaim, dan unggah foto bukti (foto resi, segel paket, atau kondisi barang).",
-        "formFields": {
-          "values": [
-            {
-              "fieldLabel": "Order ID",
-              "placeholder": "Contoh: ORD-001",
-              "requiredField": true
-            },
-            {
-              "fieldLabel": "Alasan Klaim",
-              "fieldType": "textarea",
-              "requiredField": true,
-              "placeholder": "Contoh: Paket datang kardus penyok dan piring keramik di dalamnya pecah saat dibuka..."
-            },
-            {
-              "fieldLabel": "Foto Bukti",
-              "fieldType": "file",
-              "multipleFiles": false,
-              "acceptFileTypes": ".jpg,.jpeg,.png,.webp",
-              "requiredField": true
-            }
-          ]
-        },
-        "options": {}
+        "content": "## Simulasi Pembelian Barang",
+        "height": 250,
+        "width": 1200,
+        "color": 7
       },
-      "id": "node-form-trigger",
-      "name": "Form Pengajuan Retur",
-      "webhookId": "form-retur-umkm",
-      "type": "n8n-nodes-base.formTrigger",
-      "typeVersion": 2.2,
+      "id": "grp-1-order",
+      "name": "Group: Alur 1 Pembelian",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        -960,
-        208
+        -1056,
+        -624
       ]
     },
     {
       "parameters": {
-        "documentId": {
-          "__rl": true,
-          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
-          "mode": "id"
-        },
-        "sheetName": {
-          "__rl": true,
-          "value": "master_orders",
-          "mode": "name"
-        },
-        "filtersUI": {
-          "values": [
-            {
-              "lookupColumn": "order_id",
-              "lookupValue": "={{ $json['Order ID'] }}"
-            }
-          ]
-        },
-        "options": {}
+        "content": "## Vision AI & Hybrid Risk Scoring",
+        "height": 260,
+        "width": 945,
+        "color": 7
       },
-      "id": "node-get-order",
-      "name": "Lookup Pesanan",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.5,
-      "alwaysOutputData": true,
+      "id": "grp-2b-ai",
+      "name": "Group: Alur 2B Vision AI & Risk Scoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        -720,
-        208
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
-          "name": "Google Sheets account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "documentId": {
-          "__rl": true,
-          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
-          "mode": "id"
-        },
-        "sheetName": {
-          "__rl": true,
-          "value": "tracker_klaim",
-          "mode": "name"
-        },
-        "options": {}
-      },
-      "id": "node-get-tracker",
-      "name": "Cek Tracker Klaim",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.5,
-      "alwaysOutputData": true,
-      "position": [
-        -480,
-        208
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
-          "name": "Google Sheets account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "jsCode": "const formItem = $('Form Pengajuan Retur').first();\nconst form = formItem.json;\nconst order = $('Lookup Pesanan').first()?.json || {};\nconst trackerRows = $('Cek Tracker Klaim').all().map(i => i.json).filter(r => r && r.order_id);\n\nconst orderId = String(form['Order ID'] || '').trim();\nconst alasan = String(form['Alasan Klaim'] || '').trim();\nconst binaryKeys = Object.keys(formItem.binary || {});\nconst hasPhoto = binaryKeys.length > 0;\n\nconst errors = [];\nif (!order.order_id) errors.push(`Order ID ${orderId} tidak ditemukan di data pesanan.`);\n\nconst isDuplicate = trackerRows.some(r => String(r.order_id).trim() === orderId && String(r.jalur || '').toUpperCase() !== 'GAGAL_VALIDASI');\nif (isDuplicate) errors.push(`Order ID ${orderId} sudah pernah diajukan klaim sebelumnya (anti-duplikasi).`);\n\nif (!hasPhoto) errors.push('Foto bukti wajib diunggah.');\n\nlet daysSinceDelivered = 0;\nif (order.tgl_diterima) {\n  const d = new Date(order.tgl_diterima);\n  if (!isNaN(d.getTime())) {\n    daysSinceDelivered = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));\n    if (daysSinceDelivered > 7) {\n      errors.push(`Melewati batas masa retur 7 hari (diterima ${daysSinceDelivered} hari lalu).`);\n    }\n  }\n}\n\n// Hitung klaim bermasalah (30 hari terakhir) untuk akun pembeli\nconst now = Date.now();\nconst thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;\nconst klaimBermasalah30d = trackerRows.filter(r => {\n  if (String(r.id_pembeli) !== String(order.id_pembeli)) return false;\n  const t = new Date(r.waktu_masuk || Date.now()).getTime();\n  const within30d = isNaN(t) ? true : (now - t) <= thirtyDaysMs;\n  const bermasalah = ['DITOLAK', 'MERAH', 'KUNING'].includes(String(r.keputusan_akhir || '').toUpperCase()) || ['MERAH', 'KUNING'].includes(String(r.jalur || '').toUpperCase());\n  return within30d && bermasalah;\n}).length;\n\nreturn [{\n  json: {\n    valid: errors.length === 0,\n    alasan_gagal: errors.join(' | '),\n    waktu_masuk: new Date().toISOString(),\n    tanggal: new Date().toISOString().slice(0, 10),\n    order_id: orderId,\n    alasan_klaim: alasan,\n    id_pembeli: order.id_pembeli || '-',\n    nama_pembeli: order.nama_pembeli || '-',\n    email_pembeli: order.email_pembeli || '',\n    sku: order.sku || '-',\n    nama_produk: order.nama_produk || '-',\n    deskripsi_produk: order.deskripsi_produk || '-',\n    nominal: Number(order.nominal || 0),\n    tgl_diterima: order.tgl_diterima || '-',\n    klaim_bermasalah_30d: klaimBermasalah30d,\n    binary_key: binaryKeys[0] || ''\n  },\n  binary: formItem.binary || {}\n}];"
-      },
-      "id": "node-poka-yoke",
-      "name": "Poka-Yoke Validasi & Histori",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        -240,
-        208
+        192,
+        64
       ]
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 1
-          },
-          "conditions": [
-            {
-              "id": "cond-valid",
-              "leftValue": "={{ $json.valid }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
+        "content": "### Jalur Hijau (Auto-Approve)",
+        "height": 220,
+        "width": 940,
+        "color": 7
       },
-      "id": "node-if-valid",
-      "name": "Lolos Validasi Awal?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
+      "id": "grp-2c-hijau",
+      "name": "Group: Jalur Hijau (Inner)",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        0,
-        208
+        1200,
+        -288
       ]
     },
     {
       "parameters": {
-        "sendTo": "cs.toko@example.com",
-        "subject": "=[POKA-YOKE DITOLAK] Pengajuan Retur {{ $json.order_id }} Tidak Memenuhi Syarat",
-        "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#fee2e2;color:#991b1b;\">POKA-YOKE DITOLAK</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Validasi Awal Retur Gagal — {{ $json.order_id }}</h2><p style=\"margin:0;font-size:13px;color:#64748b;\">Pengajuan retur tertahan otomatis pada tahap validasi administratif (Poka-Yoke).</p></div><div style=\"padding:20px 24px;\"><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Pembeli</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $json.nama_pembeli }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Alasan Klaim</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $json.alasan_klaim }}</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#fef2f2;border-left:4px solid #ef4444;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#991b1b;margin-bottom:4px;\">Penyebab Ditolak / Perlu Revisi</div><div style=\"color:#334155;\">{{ $json.alasan_gagal }}</div></div><div style=\"margin-top:14px;padding:12px 14px;background:#f8fafc;border-left:4px solid #64748b;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#334155;margin-bottom:4px;\">Draf Balasan ke Pembeli</div><div style=\"color:#334155;\">\"Halo Kak {{ $json.nama_pembeli }}, pengajuan retur untuk pesanan {{ $json.order_id }} belum dapat kami proses karena: {{ $json.alasan_gagal }}. Mohon periksa kembali data atau lengkapi syarat pengajuan. Terima kasih.\"</div></div><p style=\"margin:18px 0 0;font-size:12.5px;color:#64748b;border-top:1px solid #f1f5f9;padding-top:12px;\">Tercatat otomatis ke tab <b>tracker_klaim</b> dengan status <b>GAGAL_VALIDASI</b>.</p></div></div>",
-        "options": {},
-        "emailType": "html"
+        "content": "### Jalur Kuning (Approval Owner / HITL)",
+        "height": 252,
+        "width": 1420,
+        "color": 7
       },
-      "id": "node-mail-invalid",
-      "name": "Notif Gagal Validasi ke CS",
-      "type": "n8n-nodes-base.gmail",
-      "typeVersion": 2.1,
+      "id": "grp-2c-kuning",
+      "name": "Group: Jalur Kuning (Inner)",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        240,
-        432
-      ],
-      "webhookId": "a70e97cc-55a9-4d01-9fab-728a4aa79eba",
-      "credentials": {
-        "gmailOAuth2": {
-          "id": "YOUR_GMAIL_CREDENTIAL_ID",
-          "name": "Gmail account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "jsCode": "const data = $input.first().json;\nconst binKey = data.binary_key;\nconst binMeta = $input.first().binary[binKey];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, binKey);\nconst base64Img = buffer.toString('base64');\nconst mimeType = binMeta.mimeType || 'image/jpeg';\n\nconst prompt = `Kamu adalah auditor verifikasi bukti foto retur toko UMKM peralatan dapur (keramik & kaca).\n\nDATA PESANAN:\n- Produk Asli: ${data.nama_produk}\n- Deskripsi Katalog: ${data.deskripsi_produk}\n- Alasan Klaim Pembeli: ${data.alasan_klaim}\n\nATURAN KETAT (ANTI-FALSE POSITIVE):\n1. DILARANG menebak. Jika foto buram, gelap, terlalu jauh, atau keyakinanmu < 0.85, WAJIB isi kesesuaian = \"TIDAK_PASTI\".\n2. Perbedaan pencahayaan/warna tipis bukan bukti fraud.\n3. Evaluasi 2 hal:\n   - kesesuaian: \"MENDUKUNG\" (produk cocok katalog & kerusakan/alasan terlihat jelas), \"BERTENTANGAN\" (produk jelas beda / tidak ada kerusakan padahal klaim pecah), atau \"TIDAK_PASTI\".\n   - integritas: \"UTUH\" (foto wajar & segel/paket terlihat), \"SEGEL_TIDAK_TERLIHAT\" (hanya foto barang tanpa segel/resi), atau \"TERINDIKASI_MANIPULASI\" (foto tampak diedit/terpotong mencurigakan).\n4. Kembalikan HANYA JSON valid dengan skema:\n{\n  \"kesesuaian\": \"MENDUKUNG | BERTENTANGAN | TIDAK_PASTI\",\n  \"integritas\": \"UTUH | SEGEL_TIDAK_TERLIHAT | TERINDIKASI_MANIPULASI\",\n  \"confidence\": 0.0,\n  \"ringkasan_ai\": \"ringkasan objektif 1-2 kalimat tentang apa yang terlihat di foto\"\n}`;\n\nreturn [{\n  json: {\n    ...data,\n    gemini_body: {\n      contents: [\n        {\n          parts: [\n            { text: prompt },\n            {\n              inline_data: {\n                mime_type: mimeType,\n                data: base64Img\n              }\n            }\n          ]\n        }\n      ],\n      generationConfig: {\n        temperature: 0,\n        responseMimeType: 'application/json'\n      }\n    }\n  }\n}];"
-      },
-      "id": "node-prep-gemini",
-      "name": "Siapkan Payload Gemini Vision",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        240,
-        128
+        1200,
+        64
       ]
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
-        "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "googlePalmApi",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ $json.gemini_body }}",
-        "options": {}
+        "content": "### Jalur Merah (Penolakan & Bahan Banding)",
+        "height": 220,
+        "width": 700,
+        "color": 7
       },
-      "id": "node-gemini-http",
-      "name": "Gemini Vision AI",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "grp-2c-merah",
+      "name": "Group: Jalur Merah (Inner)",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        480,
-        128
-      ],
-      "credentials": {
-        "googlePalmApi": {
-          "id": "YOUR_GEMINI_CREDENTIAL_ID",
-          "name": "Google Gemini(PaLM) Api account"
-        }
-      }
+        1200,
+        400
+      ]
     },
     {
       "parameters": {
-        "jsCode": "const ctx = $('Siapkan Payload Gemini Vision').first().json;\nconst rawResp = $input.first().json;\n\nlet ai = {\n  kesesuaian: 'TIDAK_PASTI',\n  integritas: 'SEGEL_TIDAK_TERLIHAT',\n  confidence: 0.5,\n  ringkasan_ai: 'Gagal membaca respons AI, diteruskan ke Owner untuk pemeriksaan manual.'\n};\n\ntry {\n  const text = rawResp?.candidates?.[0]?.content?.parts?.[0]?.text || '';\n  const parsed = JSON.parse(text);\n  ai = {\n    kesesuaian: String(parsed.kesesuaian || 'TIDAK_PASTI').toUpperCase(),\n    integritas: String(parsed.integritas || 'SEGEL_TIDAK_TERLIHAT').toUpperCase(),\n    confidence: Number(parsed.confidence ?? 0.5),\n    ringkasan_ai: String(parsed.ringkasan_ai || '-')\n  };\n} catch (e) {}\n\n// 1. Hitung Skor Risiko Fraud (3 Faktor Murni, Total 0-100)\nconst historiCount = Number(ctx.klaim_bermasalah_30d || 0);\nconst skorHistori = historiCount === 0 ? 0 : (historiCount <= 2 ? 15 : 30);\nconst skorKesesuaian = ai.kesesuaian === 'BERTENTANGAN' ? 40 : 0;\nconst skorIntegritas = ai.integritas === 'TERINDIKASI_MANIPULASI' ? 30 : (ai.integritas === 'SEGEL_TIDAK_TERLIHAT' ? 15 : 0);\nconst skorTotal = skorHistori + skorKesesuaian + skorIntegritas;\n\n// 2. Fail-Safe Anti-False Positive & 1 Batas Nominal (Rp500.000)\nconst nominal = Number(ctx.nominal || 0);\nconst isUncertain = ai.kesesuaian === 'TIDAK_PASTI' || ai.confidence < 0.85;\n\nlet jalur = 'KUNING';\nlet alasanJalur = '';\nif (isUncertain) {\n  jalur = 'KUNING';\n  alasanJalur = 'Hasil AI Tidak Pasti / confidence < 0.85 (Fail-Safe anti salah tolak)';\n} else if (skorTotal >= 80 && ai.confidence >= 0.90) {\n  jalur = 'MERAH';\n  alasanJalur = 'Skor risiko tinggi (>=80) dan bukti bertentangan dengan keyakinan tinggi';\n} else if (skorTotal < 30 && nominal < 500000) {\n  jalur = 'HIJAU';\n  alasanJalur = 'Risiko rendah (<30) dan nominal di bawah Rp500.000';\n} else {\n  jalur = 'KUNING';\n  alasanJalur = nominal >= 500000 ? 'Nominal transaksi >= Rp500.000 (butuh persetujuan Owner)' : 'Skor risiko berada pada rentang ragu (30-79)';\n}\n\nconst keputusanAwal = jalur === 'HIJAU' ? 'DISETUJUI' : (jalur === 'MERAH' ? 'DITOLAK' : 'MENUNGGU_OWNER');\nconst statusStokRusak = jalur === 'HIJAU' ? 'PERLU_CEK_GUDANG' : 'TIDAK';\n\nconst drafBalasan = jalur === 'HIJAU'\n  ? `Halo Kak ${ctx.nama_pembeli}, mohon maaf atas ketidaknyamanannya. Pengajuan retur untuk pesanan ${ctx.order_id} (${ctx.nama_produk}) telah kami SETUJUI. Silakan ikuti instruksi pengembalian/refund pada platform. Terima kasih.`\n  : `Halo Kak ${ctx.nama_pembeli}, setelah kami periksa bukti foto untuk pesanan ${ctx.order_id} (${ctx.nama_produk}), pengajuan retur belum dapat kami setujui karena: ${ai.ringkasan_ai}. Kami telah melampirkan bukti katalog pada pengajuan banding platform.`;\n\nreturn [{\n  json: {\n    waktu_masuk: ctx.waktu_masuk,\n    tanggal: ctx.tanggal,\n    order_id: ctx.order_id,\n    id_pembeli: ctx.id_pembeli,\n    nama_pembeli: ctx.nama_pembeli,\n    email_pembeli: ctx.email_pembeli,\n    sku: ctx.sku,\n    nama_produk: ctx.nama_produk,\n    alasan_klaim: ctx.alasan_klaim,\n    nominal,\n    klaim_bermasalah_30d: historiCount,\n    ai_kesesuaian: ai.kesesuaian,\n    ai_integritas: ai.integritas,\n    ai_confidence: ai.confidence,\n    ringkasan_ai: ai.ringkasan_ai,\n    skor_risiko: skorTotal,\n    jalur,\n    alasan_jalur: alasanJalur,\n    keputusan_akhir: keputusanAwal,\n    status_stok_rusak: statusStokRusak,\n    draf_balasan: drafBalasan\n  }\n}];"
+        "content": "## Rekap Harian & Analisis PDCA",
+        "height": 260,
+        "width": 1919,
+        "color": 7
       },
-      "id": "node-risk-scoring",
-      "name": "Hybrid Risk Scoring & Routing",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "grp-3-pdca",
+      "name": "Group: Alur 3 Rekap & PDCA AI",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        720,
-        128
+        -1072,
+        944
       ]
     },
     {
@@ -314,8 +182,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        960,
-        128
+        928,
+        112
       ]
     },
     {
@@ -328,8 +196,9 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "tracker_klaim",
-          "mode": "name"
+          "value": 764511023,
+          "mode": "list",
+          "cachedResultName": "tracker_klaim"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -459,7 +328,7 @@
       "typeVersion": 4.5,
       "position": [
         1248,
-        -96
+        -224
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -478,8 +347,9 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "rekap_keuangan",
-          "mode": "name"
+          "value": 2003108716,
+          "mode": "list",
+          "cachedResultName": "rekap_keuangan"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -558,8 +428,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1488,
-        -96
+        1504,
+        -224
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -573,8 +443,7 @@
         "sendTo": "cs.toko@example.com",
         "subject": "=[JALUR HIJAU - SETUJU OTOMATIS] Order {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}",
         "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#dcfce7;color:#166534;\">JALUR HIJAU • SETUJU OTOMATIS</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Klaim Disetujui Otomatis — {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</h2><p style=\"margin:0;font-size:13px;color:#64748b;\">Risiko rendah & bukti foto valid. Siap eksekusi oleh Tim CS dan Gudang.</p></div><div style=\"padding:20px 24px;\"><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Produk</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.nama_produk }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Nominal Refund</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Rp{{ Number($('Hybrid Risk Scoring & Routing').first().json.nominal || 0).toLocaleString('id-ID') }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Skor Risiko</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.skor_risiko }} / 100</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#f0fdf4;border-left:4px solid #22c55e;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#166534;margin-bottom:4px;\">Analisis Gemini Vision AI</div><div style=\"color:#334155;\">{{ $('Hybrid Risk Scoring & Routing').first().json.ringkasan_ai }}</div></div><div style=\"margin-top:14px;padding:12px 14px;background:#f8fafc;border-left:4px solid #0ea5e9;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#0369a1;margin-bottom:4px;\">Draf Balasan Siap Kirim</div><div style=\"color:#334155;\">{{ $('Hybrid Risk Scoring & Routing').first().json.draf_balasan }}</div></div><p style=\"margin:18px 0 0;font-size:12.5px;color:#64748b;border-top:1px solid #f1f5f9;padding-top:12px;\"><b>Catatan Gudang:</b> Cek barang retur fisik (jika dikembalikan) &amp; tandai stok rusak.</p></div></div>",
-        "options": {},
-        "emailType": "html"
+        "options": {}
       },
       "id": "node-mail-hijau",
       "name": "Kirim Draf Setuju ke CS",
@@ -582,9 +451,8 @@
       "typeVersion": 2.1,
       "position": [
         1728,
-        -96
+        -224
       ],
-      "webhookId": "6fb48f85-3322-47e8-84fa-bb41870684b2",
       "credentials": {
         "gmailOAuth2": {
           "id": "YOUR_GMAIL_CREDENTIAL_ID",
@@ -615,7 +483,6 @@
         1248,
         128
       ],
-      "webhookId": "ce082e4d-97e0-48f6-9800-ea25baaf2f46",
       "credentials": {
         "gmailOAuth2": {
           "id": "YOUR_GMAIL_CREDENTIAL_ID",
@@ -646,8 +513,9 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "tracker_klaim",
-          "mode": "name"
+          "value": 764511023,
+          "mode": "list",
+          "cachedResultName": "tracker_klaim"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -796,8 +664,9 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "rekap_keuangan",
-          "mode": "name"
+          "value": 2003108716,
+          "mode": "list",
+          "cachedResultName": "rekap_keuangan"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -888,11 +757,10 @@
     },
     {
       "parameters": {
-        "sendTo": "owner.toko@example.com",
+        "sendTo": "cs.toko@example.com",
         "subject": "=[KEPUTUSAN OWNER: {{ $('Format Keputusan Owner').first().json.keputusan_akhir }}] Order {{ $('Format Keputusan Owner').first().json.order_id }}",
         "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#dbeafe;color:#1e40af;\">KEPUTUSAN OWNER (HITL)</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Keputusan Jalur Kuning: {{ $('Format Keputusan Owner').first().json.keputusan_akhir }} — {{ $('Format Keputusan Owner').first().json.order_id }}</h2><p style=\"margin:0;font-size:13px;color:#64748b;\">Owner telah memberikan keputusan akhir untuk klaim retur berikut.</p></div><div style=\"padding:20px 24px;\"><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Format Keputusan Owner').first().json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Keputusan Owner</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Format Keputusan Owner').first().json.keputusan_akhir }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Nominal Refund</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Rp{{ Number($('Format Keputusan Owner').first().json.nominal_refund || 0).toLocaleString('id-ID') }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Status Stok Rusak</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Format Keputusan Owner').first().json.status_stok_rusak }}</td></tr></table><p style=\"margin:18px 0 0;font-size:12.5px;color:#64748b;border-top:1px solid #f1f5f9;padding-top:12px;\">Silakan eksekusi keputusan dan kirim balasan resmi ke pembeli di platform.</p></div></div>",
-        "options": {},
-        "emailType": "html"
+        "options": {}
       },
       "id": "node-mail-kuning",
       "name": "Kirim Hasil Owner ke CS",
@@ -902,7 +770,6 @@
         2208,
         128
       ],
-      "webhookId": "e3daa7a1-7722-441a-9c30-258bbc87b139",
       "credentials": {
         "gmailOAuth2": {
           "id": "YOUR_GMAIL_CREDENTIAL_ID",
@@ -920,8 +787,9 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "tracker_klaim",
-          "mode": "name"
+          "value": 764511023,
+          "mode": "list",
+          "cachedResultName": "tracker_klaim"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -1051,7 +919,7 @@
       "typeVersion": 4.5,
       "position": [
         1248,
-        352
+        448
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -1065,8 +933,7 @@
         "sendTo": "cs.toko@example.com",
         "subject": "=[JALUR MERAH - TOLAK & BAHAN BANDING] Order {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}",
         "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#fee2e2;color:#991b1b;\">JALUR MERAH • TOLAK & BAHAN BANDING</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Risiko Tinggi / Bukti Bertentangan — {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</h2><p style=\"margin:0;font-size:13px;color:#64748b;\">Klaim direkomendasikan DITOLAK. Gunakan paket bahan banding di bawah untuk platform.</p></div><div style=\"padding:20px 24px;\"><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Produk</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.nama_produk }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Skor Risiko</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.skor_risiko }} / 100</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Histori Bermasalah (30h)</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.klaim_bermasalah_30d }}x</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#fef2f2;border-left:4px solid #ef4444;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#991b1b;margin-bottom:4px;\">Analisis Gemini Vision AI</div><div style=\"color:#334155;\">{{ $('Hybrid Risk Scoring & Routing').first().json.ringkasan_ai }}</div></div><div style=\"margin-top:14px;padding:12px 14px;background:#f8fafc;border-left:4px solid #475569;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#1e293b;margin-bottom:4px;\">Paket Bahan Banding & Draf Balasan</div><div style=\"color:#334155;\">{{ $('Hybrid Risk Scoring & Routing').first().json.draf_balasan }}</div></div><p style=\"margin:18px 0 0;font-size:12.5px;color:#64748b;border-top:1px solid #f1f5f9;padding-top:12px;\">Tercatat otomatis di tab <b>tracker_klaim</b> (Jalur Merah).</p></div></div>",
-        "options": {},
-        "emailType": "html"
+        "options": {}
       },
       "id": "node-mail-merah",
       "name": "Kirim Bahan Banding ke CS",
@@ -1074,13 +941,641 @@
       "typeVersion": 2.1,
       "position": [
         1488,
-        352
+        448
       ],
-      "webhookId": "4ff85ea8-e600-4f98-809b-92a3752e4a11",
       "credentials": {
         "gmailOAuth2": {
           "id": "YOUR_GMAIL_CREDENTIAL_ID",
           "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "formTitle": "Form Pembelian Barang - Toko UMKM",
+        "formDescription": "Silakan isi data pembelian. Order ID akan otomatis tercatat ke master_orders.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Nama Pembeli",
+              "placeholder": "Contoh: Andi Pratama",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email Pembeli",
+              "fieldType": "email",
+              "placeholder": "Contoh: andi@example.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Pilih Produk",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Piring Keramik Putih 20cm (Rp180.000)"
+                  },
+                  {
+                    "option": "Set 6 Gelas Kaca Kristal (Rp650.000)"
+                  },
+                  {
+                    "option": "Mangkok Keramik Hitam 15cm (Rp150.000)"
+                  },
+                  {
+                    "option": "Vas Bunga Kaca Bening 25cm (Rp120.000)"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Jumlah (Qty)",
+              "fieldType": "number",
+              "placeholder": "1",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-form-beli",
+      "name": "Form Pembelian Barang",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -992,
+        -560
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const form = $('Form Pembelian Barang').first().json;\nconst existingRows = $('Baca Master Orders').all().map(i => i.json).filter(r => r && r.order_id);\n\nconst nama = String(form['Nama Pembeli'] || '').trim();\nconst email = String(form['Email Pembeli'] || '').trim().toLowerCase();\nconst pilihan = String(form['Pilih Produk'] || '').trim();\nconst qty = Math.max(1, Number(form['Jumlah (Qty)'] || 1));\n\nconst catalog = {\n  'Piring Keramik Putih 20cm (Rp180.000)': {\n    sku: 'PRG-KRM-PTH-20',\n    nama_produk: 'Piring Keramik Putih 20cm',\n    deskripsi_produk: 'Piring makan keramik warna putih polos diameter 20cm bahan keramik glossy',\n    harga: 180000\n  },\n  'Set 6 Gelas Kaca Kristal (Rp650.000)': {\n    sku: 'SET-GLS-KCA-06',\n    nama_produk: 'Set 6 Gelas Kaca Kristal',\n    deskripsi_produk: 'Satu set isi 6 gelas minum bahan kaca bening motif garis vertikal',\n    harga: 650000\n  },\n  'Mangkok Keramik Hitam 15cm (Rp150.000)': {\n    sku: 'MGK-KRM-HTM-15',\n    nama_produk: 'Mangkok Keramik Hitam 15cm',\n    deskripsi_produk: 'Mangkok sup keramik warna hitam matte diameter 15cm',\n    harga: 150000\n  },\n  'Vas Bunga Kaca Bening 25cm (Rp120.000)': {\n    sku: 'VAS-KCA-BNG-25',\n    nama_produk: 'Vas Bunga Kaca Bening 25cm',\n    deskripsi_produk: 'Vas bunga dekorasi meja bahan kaca transparan tinggi 25cm',\n    harga: 120000\n  }\n};\n\n// 1. Sinkronisasi Order ID berurutan (ORD-001, ORD-002, ...)\nlet maxOrd = 0;\nlet maxCust = 100;\nlet existingCustId = '';\n\nfor (const r of existingRows) {\n  const om = String(r.order_id || '').match(/ORD-(\\d+)/i);\n  if (om) maxOrd = Math.max(maxOrd, Number(om[1]));\n\n  const cm = String(r.id_pembeli || '').match(/CUST-(\\d+)/i);\n  if (cm) maxCust = Math.max(maxCust, Number(cm[1]));\n\n  if (email && String(r.email_pembeli || '').trim().toLowerCase() === email && r.id_pembeli) {\n    existingCustId = String(r.id_pembeli).trim();\n  }\n}\n\nconst nextOrderId = `ORD-${String(maxOrd + 1).padStart(3, '0')}`;\nconst nextCustId = existingCustId || `CUST-${String(maxCust + 1).padStart(3, '0')}`;\n\nconst item = catalog[pilihan] || Object.values(catalog)[0];\nconst today = new Date().toISOString().slice(0, 10);\n\nreturn [{\n  json: {\n    order_id: nextOrderId,\n    id_pembeli: nextCustId,\n    nama_pembeli: nama,\n    email_pembeli: email,\n    sku: item.sku,\n    nama_produk: item.nama_produk,\n    deskripsi_produk: item.deskripsi_produk,\n    nominal: item.harga * qty,\n    tgl_diterima: today\n  }\n}];"
+      },
+      "id": "node-gen-order",
+      "name": "Generate Data Pesanan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        -560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1189862920,
+          "mode": "list",
+          "cachedResultName": "master_orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $json.order_id }}",
+            "id_pembeli": "={{ $json.id_pembeli }}",
+            "nama_pembeli": "={{ $json.nama_pembeli }}",
+            "email_pembeli": "={{ $json.email_pembeli }}",
+            "sku": "={{ $json.sku }}",
+            "nama_produk": "={{ $json.nama_produk }}",
+            "deskripsi_produk": "={{ $json.deskripsi_produk }}",
+            "nominal": "={{ $json.nominal }}",
+            "tgl_diterima": "={{ $json.tgl_diterima }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "id_pembeli",
+              "displayName": "id_pembeli",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nama_pembeli",
+              "displayName": "nama_pembeli",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email_pembeli",
+              "displayName": "email_pembeli",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nama_produk",
+              "displayName": "nama_produk",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "deskripsi_produk",
+              "displayName": "deskripsi_produk",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nominal",
+              "displayName": "nominal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tgl_diterima",
+              "displayName": "tgl_diterima",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "node-append-order",
+      "name": "Simpan ke Master Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -272,
+        -560
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1189862920,
+          "mode": "list",
+          "cachedResultName": "master_orders"
+        },
+        "options": {}
+      },
+      "id": "node-read-master-orders",
+      "name": "Baca Master Orders",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "position": [
+        -752,
+        -560
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Hybrid Risk Scoring & Routing').first().json.email_pembeli }}",
+        "subject": "=[Retur Disetujui] Pengajuan Retur Order {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}",
+        "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#dcfce7;color:#166534;\">RETUR DISETUJUI</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Pengajuan Retur Anda Disetujui — {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</h2></div><div style=\"padding:20px 24px;font-size:13.5px;line-height:1.6;\"><p style=\"margin-top:0;\">Halo Kak <b>{{ $('Hybrid Risk Scoring & Routing').first().json.nama_pembeli }}</b>,</p><p>Mohon maaf atas ketidaknyamanannya. Pengajuan retur Anda telah kami <b>SETUJUI</b> dengan rincian berikut:</p><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Produk</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.nama_produk }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Nominal Refund</td><td style=\"padding:8px 0;color:#166534;font-weight:700;border-bottom:1px solid #f1f5f9;\">Rp{{ Number($('Hybrid Risk Scoring & Routing').first().json.nominal || 0).toLocaleString('id-ID') }}</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#f0fdf4;border-left:4px solid #22c55e;border-radius:6px;font-size:13px;\">Silakan ikuti instruksi pengembalian barang atau proses refund pada aplikasi/platform tempat Anda bertransaksi. Terima kasih.</div></div></div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "node-mail-user-hijau",
+      "name": "Kirim Hasil ke Pembeli (Hijau)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1968,
+        -224
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Format Keputusan Owner').first().json.email_pembeli }}",
+        "subject": "=[Hasil Pengajuan Retur: {{ $('Format Keputusan Owner').first().json.keputusan_akhir }}] Order {{ $('Format Keputusan Owner').first().json.order_id }}",
+        "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:{{ $('Format Keputusan Owner').first().json.approved ? '#dcfce7;color:#166534' : '#fee2e2;color:#991b1b' }};\">{{ $('Format Keputusan Owner').first().json.keputusan_akhir }}</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Hasil Peninjauan Retur — {{ $('Format Keputusan Owner').first().json.order_id }}</h2></div><div style=\"padding:20px 24px;font-size:13.5px;line-height:1.6;\"><p style=\"margin-top:0;\">Halo Kak <b>{{ $('Format Keputusan Owner').first().json.nama_pembeli }}</b>,</p><p>Setelah dilakukan peninjauan manual oleh tim kami, pengajuan retur Anda dinyatakan <b>{{ $('Format Keputusan Owner').first().json.keputusan_akhir }}</b>.</p><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Format Keputusan Owner').first().json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Produk</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Format Keputusan Owner').first().json.nama_produk }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Keputusan</td><td style=\"padding:8px 0;color:#0f172a;font-weight:700;border-bottom:1px solid #f1f5f9;\">{{ $('Format Keputusan Owner').first().json.keputusan_akhir }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Nominal Refund</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">Rp{{ Number($('Format Keputusan Owner').first().json.nominal_refund || 0).toLocaleString('id-ID') }}</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#f8fafc;border-left:4px solid #64748b;border-radius:6px;font-size:13px;\"><b>Catatan Pemeriksaan:</b><br>{{ $('Format Keputusan Owner').first().json.ringkasan_ai }}</div><p style=\"margin-top:14px;font-size:13px;color:#475569;\">{{ $('Format Keputusan Owner').first().json.approved ? 'Silakan ikuti instruksi pengembalian/refund pada platform. Terima kasih.' : 'Jika Anda memiliki bukti tambahan, Anda dapat mengajukan banding melalui pusat resolusi platform. Terima kasih.' }}</p></div></div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "node-mail-user-kuning",
+      "name": "Kirim Hasil ke Pembeli (Kuning)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2448,
+        128
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Hybrid Risk Scoring & Routing').first().json.email_pembeli }}",
+        "subject": "=[Retur Ditolak] Hasil Pengajuan Retur Order {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}",
+        "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#fee2e2;color:#991b1b;\">RETUR DITOLAK</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Pengajuan Retur Belum Dapat Disetujui — {{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</h2></div><div style=\"padding:20px 24px;font-size:13.5px;line-height:1.6;\"><p style=\"margin-top:0;\">Halo Kak <b>{{ $('Hybrid Risk Scoring & Routing').first().json.nama_pembeli }}</b>,</p><p>Terima kasih telah menghubungi kami. Setelah kami periksa bukti foto untuk pesanan berikut, pengajuan retur Anda <b>belum dapat kami setujui</b>:</p><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Produk</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Hybrid Risk Scoring & Routing').first().json.nama_produk }}</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#fef2f2;border-left:4px solid #ef4444;border-radius:6px;font-size:13px;\"><b>Alasan / Hasil Pemeriksaan:</b><br>{{ $('Hybrid Risk Scoring & Routing').first().json.ringkasan_ai }}</div><p style=\"margin-top:14px;font-size:13px;color:#475569;\">Kami telah melampirkan bukti katalog & pemeriksaan pada pengajuan banding platform. Jika ada bukti pendukung tambahan (misal video unboxing utuh), silakan ajukan melalui pusat resolusi platform. Terima kasih.</p></div></div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "node-mail-user-merah",
+      "name": "Kirim Hasil ke Pembeli (Merah)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1728,
+        448
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Generate Data Pesanan').first().json.email_pembeli }}",
+        "subject": "=[Order Berhasil] Konfirmasi Pesanan {{ $('Generate Data Pesanan').first().json.order_id }}",
+        "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#dcfce7;color:#166534;\">ORDER BERHASIL</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Terima Kasih Atas Pesanan Anda!</h2><p style=\"margin:0;font-size:13px;color:#64748b;\">Pesanan Anda telah berhasil dicatat di sistem kami.</p></div><div style=\"padding:20px 24px;font-size:13.5px;line-height:1.6;\"><p style=\"margin-top:0;\">Halo Kak <b>{{ $('Generate Data Pesanan').first().json.nama_pembeli }}</b>,</p><div style=\"margin:14px 0;padding:14px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;text-align:center;\"><div style=\"font-size:12px;color:#1d4ed8;text-transform:uppercase;letter-spacing:0.6px;font-weight:600;\">Order ID Anda</div><div style=\"font-size:22px;font-weight:800;color:#0f172a;letter-spacing:1px;margin-top:4px;\">{{ $('Generate Data Pesanan').first().json.order_id }}</div></div><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">ID Pembeli</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Generate Data Pesanan').first().json.id_pembeli }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Item / Produk</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Generate Data Pesanan').first().json.nama_produk }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">SKU</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Generate Data Pesanan').first().json.sku }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Jumlah (Qty)</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Form Pembelian Barang').first().json['Jumlah (Qty)'] || 1 }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Total Pembayaran</td><td style=\"padding:8px 0;color:#166534;font-weight:700;border-bottom:1px solid #f1f5f9;\">Rp{{ Number($('Generate Data Pesanan').first().json.nominal || 0).toLocaleString('id-ID') }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;border-bottom:1px solid #f1f5f9;\">Tanggal</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;border-bottom:1px solid #f1f5f9;\">{{ $('Generate Data Pesanan').first().json.tgl_diterima }}</td></tr></table><p style=\"margin:16px 0 0;font-size:12.5px;color:#64748b;\">Simpan <b>Order ID</b> di atas sebagai referensi jika suatu saat memerlukan bantuan atau pengajuan retur. Terima kasih!</p></div></div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "node-mail-order-user",
+      "name": "Kirim Konfirmasi Order ke Pembeli",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -32,
+        -560
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "node-dash-schedule",
+      "name": "Rekap Harian 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -976,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "rekap_keuangan",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "node-dash-read-keu",
+      "name": "Baca Rekap Keuangan (Dashboard)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "position": [
+        -496,
+        1008
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const tracker = $('Baca Tracker Klaim (Dashboard)').all().map(i => i.json).filter(r => r && r.order_id);\nconst keu = $('Baca Rekap Keuangan (Dashboard)').all().map(i => i.json).filter(r => r && r.order_id);\nconst num = v => Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0;\n\nconst byJalur = { HIJAU: 0, KUNING: 0, MERAH: 0, GAGAL_VALIDASI: 0 };\nconst bySku = {};\nlet totalRefund = 0;\n\nfor (const r of tracker) {\n  const j = String(r.jalur || '').toUpperCase().trim();\n  if (j in byJalur) byJalur[j] += 1;\n  const sku = String(r.sku || 'UNKNOWN').trim();\n  if (sku && sku !== '-') {\n    bySku[sku] = bySku[sku] || { klaim: 0, nominal: 0 };\n    bySku[sku].klaim += 1;\n    bySku[sku].nominal += num(r.nominal);\n  }\n}\nfor (const k of keu) totalRefund += num(k.nominal_refund);\n\nconst skuTop = Object.entries(bySku).sort((a, b) => b[1].klaim - a[1].klaim).slice(0, 8);\nconst qc = cfg => 'https://quickchart.io/chart?w=700&h=400&bkg=white&c=' + encodeURIComponent(JSON.stringify(cfg));\n\nconst urlChartJalur = qc({\n  type: 'doughnut',\n  data: {\n    labels: ['Hijau', 'Kuning', 'Merah', 'Gagal Validasi'],\n    datasets: [{ data: [byJalur.HIJAU, byJalur.KUNING, byJalur.MERAH, byJalur.GAGAL_VALIDASI], backgroundColor: ['#22c55e', '#f59e0b', '#ef4444', '#94a3b8'] }]\n  },\n  options: { title: { display: true, text: 'Distribusi Klaim Retur per Jalur', fontSize: 16 } }\n});\n\nconst urlChartSku = qc({\n  type: 'bar',\n  data: {\n    labels: skuTop.map(x => x[0]),\n    datasets: [{ label: 'Jumlah Klaim', data: skuTop.map(x => x[1].klaim), backgroundColor: '#2563eb' }]\n  },\n  options: { legend: { display: false }, title: { display: true, text: 'Klaim Retur per SKU', fontSize: 16 } }\n});\n\nconst ringkasanData = {\n  total_klaim: tracker.length,\n  distribusi_jalur: byJalur,\n  total_refund: totalRefund,\n  top_sku: skuTop.map(([sku, v]) => ({ sku, klaim: v.klaim, nominal: v.nominal }))\n};\n\nconst prompt = `Kamu adalah analis BPM & PDCA toko UMKM keramik/kaca. Analisis data retur berikut dan balas HANYA JSON valid tanpa markdown dengan kunci: ringkasan, sku_bermasalah, pola_fraud, rekomendasi_pdca (array 3 string singkat maks 14 kata per poin). Bahasa Indonesia, format rupiah pakai Rp dan titik ribuan. Jika kosong, isi \"Belum ada data\".\\nData:\\n${JSON.stringify(ringkasanData)}`;\n\nreturn [{\n  json: {\n    ringkasanData,\n    urlChartJalur,\n    urlChartSku,\n    gemini_body: {\n      contents: [{ parts: [{ text: prompt }] }],\n      generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }\n    }\n  }\n}];"
+      },
+      "id": "node-dash-agg",
+      "name": "Agregasi Statistik Retur & QuickChart",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -256,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.gemini_body }}",
+        "options": {}
+      },
+      "id": "node-dash-gemini",
+      "name": "Gemini AI Analisis PDCA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "position": [
+        -16,
+        1008
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const agg = $('Agregasi Statistik Retur & QuickChart').first().json;\nconst raw = $input.first().json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nlet ai = {};\ntry { ai = JSON.parse(raw); } catch (e) { ai = { ringkasan: raw }; }\nconst clean = v => String(v ?? '-').replace(/\\*\\*|__|#/g, '').trim();\nconst rek = Array.isArray(ai.rekomendasi_pdca)\n  ? ai.rekomendasi_pdca.map(x => 'â€¢ ' + clean(x)).join('\\n')\n  : clean(ai.rekomendasi_pdca);\nconst waktu = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' });\nconst d = agg.ringkasanData;\n\nreturn [{\n  json: {\n    id: 'ringkasan_terbaru',\n    diperbarui: waktu,\n    total_klaim: d.total_klaim,\n    total_hijau: d.distribusi_jalur.HIJAU,\n    total_kuning: d.distribusi_jalur.KUNING,\n    total_merah: d.distribusi_jalur.MERAH,\n    total_gagal_validasi: d.distribusi_jalur.GAGAL_VALIDASI,\n    total_refund: d.total_refund,\n    url_chart_jalur: agg.urlChartJalur,\n    url_chart_sku: agg.urlChartSku,\n    ringkasan: clean(ai.ringkasan),\n    sku_bermasalah: clean(ai.sku_bermasalah),\n    pola_fraud: clean(ai.pola_fraud),\n    rekomendasi_pdca: rek\n  }\n}];"
+      },
+      "id": "node-dash-prep",
+      "name": "Siapkan Baris Analisis Retur",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "analisis_retur",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "diperbarui",
+              "displayName": "diperbarui",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_klaim",
+              "displayName": "total_klaim",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_hijau",
+              "displayName": "total_hijau",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_kuning",
+              "displayName": "total_kuning",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_merah",
+              "displayName": "total_merah",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_gagal_validasi",
+              "displayName": "total_gagal_validasi",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_refund",
+              "displayName": "total_refund",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "url_chart_jalur",
+              "displayName": "url_chart_jalur",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "url_chart_sku",
+              "displayName": "url_chart_sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ringkasan",
+              "displayName": "ringkasan",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "sku_bermasalah",
+              "displayName": "sku_bermasalah",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "pola_fraud",
+              "displayName": "pola_fraud",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "rekomendasi_pdca",
+              "displayName": "rekomendasi_pdca",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "id": "node-dash-write",
+      "name": "Tulis ke Sheet Analisis Retur",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        464,
+        1008
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "tracker_klaim",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "node-dash-read-tracker",
+      "name": "Baca Tracker Klaim (Dashboard)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "position": [
+        -736,
+        1008
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
         }
       }
     },
@@ -1094,8 +1589,9 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "tracker_klaim",
-          "mode": "name"
+          "value": 764511023,
+          "mode": "list",
+          "cachedResultName": "tracker_klaim"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -1225,7 +1721,7 @@
       "typeVersion": 4.5,
       "position": [
         480,
-        420
+        432
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -1236,332 +1732,265 @@
     },
     {
       "parameters": {
-        "formTitle": "Form Pembelian Barang - Toko UMKM",
-        "formDescription": "Silakan isi data pembelian. Order ID akan otomatis tercatat ke master_orders.",
+        "jsCode": "const ctx = $('Siapkan Payload Gemini Vision').first().json;\nconst rawResp = $input.first().json;\n\nlet ai = {\n  kesesuaian: 'TIDAK_PASTI',\n  integritas: 'SEGEL_TIDAK_TERLIHAT',\n  confidence: 0.5,\n  ringkasan_ai: 'Gagal membaca respons AI, diteruskan ke Owner untuk pemeriksaan manual.'\n};\n\ntry {\n  const text = rawResp?.candidates?.[0]?.content?.parts?.[0]?.text || '';\n  const parsed = JSON.parse(text);\n  ai = {\n    kesesuaian: String(parsed.kesesuaian || 'TIDAK_PASTI').toUpperCase(),\n    integritas: String(parsed.integritas || 'SEGEL_TIDAK_TERLIHAT').toUpperCase(),\n    confidence: Number(parsed.confidence ?? 0.5),\n    ringkasan_ai: String(parsed.ringkasan_ai || '-')\n  };\n} catch (e) {}\n\n// 1. Hitung Skor Risiko Fraud (3 Faktor Murni, Total 0-100)\nconst historiCount = Number(ctx.klaim_bermasalah_30d || 0);\nconst skorHistori = historiCount === 0 ? 0 : (historiCount <= 2 ? 15 : 30);\nconst skorKesesuaian = ai.kesesuaian === 'BERTENTANGAN' ? 40 : 0;\nconst skorIntegritas = ai.integritas === 'TERINDIKASI_MANIPULASI' ? 30 : (ai.integritas === 'SEGEL_TIDAK_TERLIHAT' ? 15 : 0);\nconst skorTotal = skorHistori + skorKesesuaian + skorIntegritas;\n\n// 2. Fail-Safe Anti-False Positive & 1 Batas Nominal (Rp500.000)\nconst nominal = Number(ctx.nominal || 0);\nconst isUncertain = ai.kesesuaian === 'TIDAK_PASTI' || ai.confidence < 0.85;\n\nlet jalur = 'KUNING';\nlet alasanJalur = '';\nif (isUncertain) {\n  jalur = 'KUNING';\n  alasanJalur = 'Hasil AI Tidak Pasti / confidence < 0.85 (Fail-Safe anti salah tolak)';\n} else if (skorTotal >= 80 && ai.confidence >= 0.90) {\n  jalur = 'MERAH';\n  alasanJalur = 'Skor risiko tinggi (>=80) dan bukti bertentangan dengan keyakinan tinggi';\n} else if (skorTotal < 30 && nominal < 500000) {\n  jalur = 'HIJAU';\n  alasanJalur = 'Risiko rendah (<30) dan nominal di bawah Rp500.000';\n} else {\n  jalur = 'KUNING';\n  alasanJalur = nominal >= 500000 ? 'Nominal transaksi >= Rp500.000 (butuh persetujuan Owner)' : 'Skor risiko berada pada rentang ragu (30-79)';\n}\n\nconst keputusanAwal = jalur === 'HIJAU' ? 'DISETUJUI' : (jalur === 'MERAH' ? 'DITOLAK' : 'MENUNGGU_OWNER');\nconst statusStokRusak = jalur === 'HIJAU' ? 'PERLU_CEK_GUDANG' : 'TIDAK';\n\nconst drafBalasan = jalur === 'HIJAU'\n  ? `Halo Kak ${ctx.nama_pembeli}, mohon maaf atas ketidaknyamanannya. Pengajuan retur untuk pesanan ${ctx.order_id} (${ctx.nama_produk}) telah kami SETUJUI. Silakan ikuti instruksi pengembalian/refund pada platform. Terima kasih.`\n  : `Halo Kak ${ctx.nama_pembeli}, setelah kami periksa bukti foto untuk pesanan ${ctx.order_id} (${ctx.nama_produk}), pengajuan retur belum dapat kami setujui karena: ${ai.ringkasan_ai}. Kami telah melampirkan bukti katalog pada pengajuan banding platform.`;\n\nreturn [{\n  json: {\n    waktu_masuk: ctx.waktu_masuk,\n    tanggal: ctx.tanggal,\n    order_id: ctx.order_id,\n    id_pembeli: ctx.id_pembeli,\n    nama_pembeli: ctx.nama_pembeli,\n    email_pembeli: ctx.email_pembeli,\n    sku: ctx.sku,\n    nama_produk: ctx.nama_produk,\n    alasan_klaim: ctx.alasan_klaim,\n    nominal,\n    klaim_bermasalah_30d: historiCount,\n    ai_kesesuaian: ai.kesesuaian,\n    ai_integritas: ai.integritas,\n    ai_confidence: ai.confidence,\n    ringkasan_ai: ai.ringkasan_ai,\n    skor_risiko: skorTotal,\n    jalur,\n    alasan_jalur: alasanJalur,\n    keputusan_akhir: keputusanAwal,\n    status_stok_rusak: statusStokRusak,\n    draf_balasan: drafBalasan\n  }\n}];"
+      },
+      "id": "node-risk-scoring",
+      "name": "Hybrid Risk Scoring & Routing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.gemini_body }}",
+        "options": {}
+      },
+      "id": "node-gemini-http",
+      "name": "Gemini Vision AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        464,
+        128
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst binKey = data.binary_key;\nconst binMeta = $input.first().binary[binKey];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, binKey);\nconst base64Img = buffer.toString('base64');\nconst mimeType = binMeta.mimeType || 'image/jpeg';\n\nconst prompt = `Kamu adalah auditor verifikasi bukti foto retur toko UMKM peralatan dapur (keramik & kaca).\n\nDATA PESANAN:\n- Produk Asli: ${data.nama_produk}\n- Deskripsi Katalog: ${data.deskripsi_produk}\n- Alasan Klaim Pembeli: ${data.alasan_klaim}\n\nATURAN KETAT (ANTI-FALSE POSITIVE):\n1. DILARANG menebak. Jika foto buram, gelap, terlalu jauh, atau keyakinanmu < 0.85, WAJIB isi kesesuaian = \"TIDAK_PASTI\".\n2. Perbedaan pencahayaan/warna tipis bukan bukti fraud.\n3. Evaluasi 2 hal:\n   - kesesuaian: \"MENDUKUNG\" (produk cocok katalog & kerusakan/alasan terlihat jelas), \"BERTENTANGAN\" (produk jelas beda / tidak ada kerusakan padahal klaim pecah), atau \"TIDAK_PASTI\".\n   - integritas: \"UTUH\" (foto wajar & segel/paket terlihat), \"SEGEL_TIDAK_TERLIHAT\" (hanya foto barang tanpa segel/resi), atau \"TERINDIKASI_MANIPULASI\" (foto tampak diedit/terpotong mencurigakan).\n4. Kembalikan HANYA JSON valid dengan skema:\n{\n  \"kesesuaian\": \"MENDUKUNG | BERTENTANGAN | TIDAK_PASTI\",\n  \"integritas\": \"UTUH | SEGEL_TIDAK_TERLIHAT | TERINDIKASI_MANIPULASI\",\n  \"confidence\": 0.0,\n  \"ringkasan_ai\": \"ringkasan objektif 1-2 kalimat tentang apa yang terlihat di foto\"\n}`;\n\nreturn [{\n  json: {\n    ...data,\n    gemini_body: {\n      contents: [\n        {\n          parts: [\n            { text: prompt },\n            {\n              inline_data: {\n                mime_type: mimeType,\n                data: base64Img\n              }\n            }\n          ]\n        }\n      ],\n      generationConfig: {\n        temperature: 0,\n        responseMimeType: 'application/json'\n      }\n    }\n  }\n}];"
+      },
+      "id": "node-prep-gemini",
+      "name": "Siapkan Payload Gemini Vision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "cs.toko@example.com",
+        "subject": "=[POKA-YOKE DITOLAK] Pengajuan Retur {{ $json.order_id }} Tidak Memenuhi Syarat",
+        "message": "=<div style=\"font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;text-align:left;color:#1e293b;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\"><div style=\"padding:20px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;\"><span style=\"display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.5px;background:#fee2e2;color:#991b1b;\">POKA-YOKE DITOLAK</span><h2 style=\"margin:10px 0 4px;font-size:18px;color:#0f172a;\">Validasi Awal Retur Gagal — {{ $json.order_id }}</h2><p style=\"margin:0;font-size:13px;color:#64748b;\">Pengajuan retur tertahan otomatis pada tahap validasi administratif (Poka-Yoke).</p></div><div style=\"padding:20px 24px;\"><table style=\"width:100%;border-collapse:collapse;font-size:13.5px;\"><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Order ID</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $json.order_id }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Pembeli</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $json.nama_pembeli }}</td></tr><tr><td style=\"padding:8px 0;color:#64748b;width:38%;vertical-align:top;border-bottom:1px solid #f1f5f9;\">Alasan Klaim</td><td style=\"padding:8px 0;color:#0f172a;font-weight:600;vertical-align:top;border-bottom:1px solid #f1f5f9;\">{{ $json.alasan_klaim }}</td></tr></table><div style=\"margin-top:14px;padding:12px 14px;background:#fef2f2;border-left:4px solid #ef4444;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#991b1b;margin-bottom:4px;\">Penyebab Ditolak / Perlu Revisi</div><div style=\"color:#334155;\">{{ $json.alasan_gagal }}</div></div><div style=\"margin-top:14px;padding:12px 14px;background:#f8fafc;border-left:4px solid #64748b;border-radius:6px;font-size:13px;line-height:1.55;\"><div style=\"font-weight:700;color:#334155;margin-bottom:4px;\">Draf Balasan ke Pembeli</div><div style=\"color:#334155;\">\"Halo Kak {{ $json.nama_pembeli }}, pengajuan retur untuk pesanan {{ $json.order_id }} belum dapat kami proses karena: {{ $json.alasan_gagal }}. Mohon periksa kembali data atau lengkapi syarat pengajuan. Terima kasih.\"</div></div><p style=\"margin:18px 0 0;font-size:12.5px;color:#64748b;border-top:1px solid #f1f5f9;padding-top:12px;\">Tercatat otomatis ke tab <b>tracker_klaim</b> dengan status <b>GAGAL_VALIDASI</b>.</p></div></div>",
+        "options": {}
+      },
+      "id": "node-mail-invalid",
+      "name": "Notif Gagal Validasi ke CS",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        432
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-valid",
+      "name": "Lolos Validasi Awal?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const formItem = $('Form Pengajuan Retur').first();\nconst form = formItem.json;\nconst order = $('Lookup Pesanan').first()?.json || {};\nconst trackerRows = $('Cek Tracker Klaim').all().map(i => i.json).filter(r => r && r.order_id);\n\nconst orderId = String(form['Order ID'] || '').trim();\nconst alasan = String(form['Alasan Klaim'] || '').trim();\nconst binaryKeys = Object.keys(formItem.binary || {});\nconst hasPhoto = binaryKeys.length > 0;\n\nconst errors = [];\nif (!order.order_id) errors.push(`Order ID ${orderId} tidak ditemukan di data pesanan.`);\n\nconst isDuplicate = trackerRows.some(r => String(r.order_id).trim() === orderId && String(r.jalur || '').toUpperCase() !== 'GAGAL_VALIDASI');\nif (isDuplicate) errors.push(`Order ID ${orderId} sudah pernah diajukan klaim sebelumnya (anti-duplikasi).`);\n\nif (!hasPhoto) errors.push('Foto bukti wajib diunggah.');\n\nlet daysSinceDelivered = 0;\nif (order.tgl_diterima) {\n  const d = new Date(order.tgl_diterima);\n  if (!isNaN(d.getTime())) {\n    daysSinceDelivered = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));\n    if (daysSinceDelivered > 7) {\n      errors.push(`Melewati batas masa retur 7 hari (diterima ${daysSinceDelivered} hari lalu).`);\n    }\n  }\n}\n\n// Hitung klaim bermasalah (30 hari terakhir) untuk akun pembeli\nconst now = Date.now();\nconst thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;\nconst klaimBermasalah30d = trackerRows.filter(r => {\n  if (String(r.id_pembeli) !== String(order.id_pembeli)) return false;\n  const t = new Date(r.waktu_masuk || Date.now()).getTime();\n  const within30d = isNaN(t) ? true : (now - t) <= thirtyDaysMs;\n  const bermasalah = ['DITOLAK', 'MERAH', 'KUNING'].includes(String(r.keputusan_akhir || '').toUpperCase()) || ['MERAH', 'KUNING'].includes(String(r.jalur || '').toUpperCase());\n  return within30d && bermasalah;\n}).length;\n\nreturn [{\n  json: {\n    valid: errors.length === 0,\n    alasan_gagal: errors.join(' | '),\n    waktu_masuk: new Date().toISOString(),\n    tanggal: new Date().toISOString().slice(0, 10),\n    order_id: orderId,\n    alasan_klaim: alasan,\n    id_pembeli: order.id_pembeli || '-',\n    nama_pembeli: order.nama_pembeli || '-',\n    email_pembeli: order.email_pembeli || '',\n    sku: order.sku || '-',\n    nama_produk: order.nama_produk || '-',\n    deskripsi_produk: order.deskripsi_produk || '-',\n    nominal: Number(order.nominal || 0),\n    tgl_diterima: order.tgl_diterima || '-',\n    klaim_bermasalah_30d: klaimBermasalah30d,\n    binary_key: binaryKeys[0] || ''\n  },\n  binary: formItem.binary || {}\n}];"
+      },
+      "id": "node-poka-yoke",
+      "name": "Poka-Yoke Validasi & Histori",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 764511023,
+          "mode": "list",
+          "cachedResultName": "tracker_klaim"
+        },
+        "options": {}
+      },
+      "id": "node-get-tracker",
+      "name": "Cek Tracker Klaim",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "position": [
+        -480,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1189862920,
+          "mode": "list",
+          "cachedResultName": "master_orders"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "order_id",
+              "lookupValue": "={{ $json['Order ID'] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-get-order",
+      "name": "Lookup Pesanan",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "position": [
+        -720,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "formTitle": "Form Pengajuan Retur & Klaim - Toko Lentera Home",
+        "formDescription": "Silakan masukkan Nomor Pesanan, tuliskan keluhan/alasan klaim, dan unggah foto bukti (foto resi, segel paket, atau kondisi barang).",
         "formFields": {
           "values": [
             {
-              "fieldLabel": "Nama Pembeli",
-              "placeholder": "Contoh: Andi Pratama",
+              "fieldLabel": "Order ID",
+              "placeholder": "Contoh: ORD-001",
               "requiredField": true
             },
             {
-              "fieldLabel": "Email Pembeli",
-              "fieldType": "email",
-              "placeholder": "Contoh: andi@example.com",
+              "fieldLabel": "Alasan Klaim",
+              "fieldType": "textarea",
+              "placeholder": "Contoh: Paket datang kardus penyok dan piring keramik di dalamnya pecah saat dibuka...",
               "requiredField": true
             },
             {
-              "fieldLabel": "Pilih Produk",
-              "fieldType": "dropdown",
-              "fieldOptions": {
-                "values": [
-                  {
-                    "option": "Piring Keramik Putih 20cm (Rp180.000)"
-                  },
-                  {
-                    "option": "Set 6 Gelas Kaca Kristal (Rp650.000)"
-                  },
-                  {
-                    "option": "Mangkok Keramik Hitam 15cm (Rp150.000)"
-                  },
-                  {
-                    "option": "Vas Bunga Kaca Bening 25cm (Rp120.000)"
-                  }
-                ]
-              },
-              "requiredField": true
-            },
-            {
-              "fieldLabel": "Jumlah (Qty)",
-              "fieldType": "number",
-              "placeholder": "1",
+              "fieldLabel": "Foto Bukti",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".jpg,.jpeg,.png,.webp",
               "requiredField": true
             }
           ]
         },
         "options": {}
       },
-      "id": "node-form-beli",
-      "name": "Form Pembelian Barang",
+      "id": "node-form-trigger",
+      "name": "Form Pengajuan Retur",
       "type": "n8n-nodes-base.formTrigger",
       "typeVersion": 2.2,
       "position": [
         -960,
-        -356
-      ],
-      "webhookId": "ad161429-7a34-4e30-9767-32840e2737dd"
-    },
-    {
-      "parameters": {
-        "jsCode": "const form = $('Form Pembelian Barang').first().json;\nconst existingRows = $('Baca Master Orders').all().map(i => i.json).filter(r => r && r.order_id);\n\nconst nama = String(form['Nama Pembeli'] || '').trim();\nconst email = String(form['Email Pembeli'] || '').trim().toLowerCase();\nconst pilihan = String(form['Pilih Produk'] || '').trim();\nconst qty = Math.max(1, Number(form['Jumlah (Qty)'] || 1));\n\nconst catalog = {\n  'Piring Keramik Putih 20cm (Rp180.000)': {\n    sku: 'PRG-KRM-PTH-20',\n    nama_produk: 'Piring Keramik Putih 20cm',\n    deskripsi_produk: 'Piring makan keramik warna putih polos diameter 20cm bahan keramik glossy',\n    harga: 180000\n  },\n  'Set 6 Gelas Kaca Kristal (Rp650.000)': {\n    sku: 'SET-GLS-KCA-06',\n    nama_produk: 'Set 6 Gelas Kaca Kristal',\n    deskripsi_produk: 'Satu set isi 6 gelas minum bahan kaca bening motif garis vertikal',\n    harga: 650000\n  },\n  'Mangkok Keramik Hitam 15cm (Rp150.000)': {\n    sku: 'MGK-KRM-HTM-15',\n    nama_produk: 'Mangkok Keramik Hitam 15cm',\n    deskripsi_produk: 'Mangkok sup keramik warna hitam matte diameter 15cm',\n    harga: 150000\n  },\n  'Vas Bunga Kaca Bening 25cm (Rp120.000)': {\n    sku: 'VAS-KCA-BNG-25',\n    nama_produk: 'Vas Bunga Kaca Bening 25cm',\n    deskripsi_produk: 'Vas bunga dekorasi meja bahan kaca transparan tinggi 25cm',\n    harga: 120000\n  }\n};\n\n// 1. Sinkronisasi Order ID berurutan (ORD-001, ORD-002, ...)\nlet maxOrd = 0;\nlet maxCust = 100;\nlet existingCustId = '';\n\nfor (const r of existingRows) {\n  const om = String(r.order_id || '').match(/ORD-(\\d+)/i);\n  if (om) maxOrd = Math.max(maxOrd, Number(om[1]));\n\n  const cm = String(r.id_pembeli || '').match(/CUST-(\\d+)/i);\n  if (cm) maxCust = Math.max(maxCust, Number(cm[1]));\n\n  if (email && String(r.email_pembeli || '').trim().toLowerCase() === email && r.id_pembeli) {\n    existingCustId = String(r.id_pembeli).trim();\n  }\n}\n\nconst nextOrderId = `ORD-${String(maxOrd + 1).padStart(3, '0')}`;\nconst nextCustId = existingCustId || `CUST-${String(maxCust + 1).padStart(3, '0')}`;\n\nconst item = catalog[pilihan] || Object.values(catalog)[0];\nconst today = new Date().toISOString().slice(0, 10);\n\nreturn [{\n  json: {\n    order_id: nextOrderId,\n    id_pembeli: nextCustId,\n    nama_pembeli: nama,\n    email_pembeli: email,\n    sku: item.sku,\n    nama_produk: item.nama_produk,\n    deskripsi_produk: item.deskripsi_produk,\n    nominal: item.harga * qty,\n    tgl_diterima: today\n  }\n}];"
-      },
-      "id": "node-gen-order",
-      "name": "Generate Data Pesanan",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        -480,
-        -356
+        208
       ]
     },
     {
       "parameters": {
-        "operation": "append",
-        "documentId": {
-          "__rl": true,
-          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
-          "mode": "id"
-        },
-        "sheetName": {
-          "__rl": true,
-          "value": "master_orders",
-          "mode": "name"
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "order_id": "={{ $json.order_id }}",
-            "id_pembeli": "={{ $json.id_pembeli }}",
-            "nama_pembeli": "={{ $json.nama_pembeli }}",
-            "email_pembeli": "={{ $json.email_pembeli }}",
-            "sku": "={{ $json.sku }}",
-            "nama_produk": "={{ $json.nama_produk }}",
-            "deskripsi_produk": "={{ $json.deskripsi_produk }}",
-            "nominal": "={{ $json.nominal }}",
-            "tgl_diterima": "={{ $json.tgl_diterima }}"
-          },
-          "matchingColumns": [],
-          "schema": [
-            {
-              "id": "order_id",
-              "displayName": "order_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "id_pembeli",
-              "displayName": "id_pembeli",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "nama_pembeli",
-              "displayName": "nama_pembeli",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "email_pembeli",
-              "displayName": "email_pembeli",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "sku",
-              "displayName": "sku",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "nama_produk",
-              "displayName": "nama_produk",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "deskripsi_produk",
-              "displayName": "deskripsi_produk",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "nominal",
-              "displayName": "nominal",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "tgl_diterima",
-              "displayName": "tgl_diterima",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            }
-          ],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": false
-        },
-        "options": {}
+        "content": "### Gagal Validasi Awal",
+        "height": 240,
+        "width": 470,
+        "color": 7
       },
-      "id": "node-append-order",
-      "name": "Simpan ke Master Orders",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.5,
+      "id": "grp-2a-fail",
+      "name": "Group: Gagal Validasi Poka-Yoke",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        -240,
-        -356
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
-          "name": "Google Sheets account"
-        }
-      }
+        192,
+        368
+      ]
     },
     {
       "parameters": {
-        "documentId": {
-          "__rl": true,
-          "value": "YOUR_UNIFIED_SPREADSHEET_ID",
-          "mode": "id"
-        },
-        "sheetName": {
-          "__rl": true,
-          "value": "master_orders",
-          "mode": "name"
-        },
-        "options": {}
+        "content": "## Intake Retur & Validasi Poka-Yoke",
+        "height": 260,
+        "width": 1200,
+        "color": 7
       },
-      "id": "node-read-master-orders",
-      "name": "Baca Master Orders",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.5,
+      "id": "grp-2a-intake",
+      "name": "Group: Alur 2A Intake & Poka-Yoke",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        -720,
-        -356
-      ],
-      "alwaysOutputData": true,
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
-          "name": "Google Sheets account"
-        }
-      }
+        -1040,
+        112
+      ]
     }
   ],
   "connections": {
-    "Form Pengajuan Retur": {
-      "main": [
-        [
-          {
-            "node": "Lookup Pesanan",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Lookup Pesanan": {
-      "main": [
-        [
-          {
-            "node": "Cek Tracker Klaim",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Cek Tracker Klaim": {
-      "main": [
-        [
-          {
-            "node": "Poka-Yoke Validasi & Histori",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Poka-Yoke Validasi & Histori": {
-      "main": [
-        [
-          {
-            "node": "Lolos Validasi Awal?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Lolos Validasi Awal?": {
-      "main": [
-        [
-          {
-            "node": "Siapkan Payload Gemini Vision",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Notif Gagal Validasi ke CS",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Siapkan Payload Gemini Vision": {
-      "main": [
-        [
-          {
-            "node": "Gemini Vision AI",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gemini Vision AI": {
-      "main": [
-        [
-          {
-            "node": "Hybrid Risk Scoring & Routing",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Hybrid Risk Scoring & Routing": {
-      "main": [
-        [
-          {
-            "node": "Routing 3 Jalur",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Routing 3 Jalur": {
       "main": [
         [
@@ -1664,17 +2093,6 @@
         ]
       ]
     },
-    "Notif Gagal Validasi ke CS": {
-      "main": [
-        [
-          {
-            "node": "Catat Tracker (Gagal Validasi)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Form Pembelian Barang": {
       "main": [
         [
@@ -1702,6 +2120,222 @@
         [
           {
             "node": "Generate Data Pesanan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Draf Setuju ke CS": {
+      "main": [
+        [
+          {
+            "node": "Kirim Hasil ke Pembeli (Hijau)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Hasil Owner ke CS": {
+      "main": [
+        [
+          {
+            "node": "Kirim Hasil ke Pembeli (Kuning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Bahan Banding ke CS": {
+      "main": [
+        [
+          {
+            "node": "Kirim Hasil ke Pembeli (Merah)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan ke Master Orders": {
+      "main": [
+        [
+          {
+            "node": "Kirim Konfirmasi Order ke Pembeli",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rekap Harian 07:00": {
+      "main": [
+        [
+          {
+            "node": "Baca Tracker Klaim (Dashboard)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baca Rekap Keuangan (Dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Agregasi Statistik Retur & QuickChart",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agregasi Statistik Retur & QuickChart": {
+      "main": [
+        [
+          {
+            "node": "Gemini AI Analisis PDCA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini AI Analisis PDCA": {
+      "main": [
+        [
+          {
+            "node": "Siapkan Baris Analisis Retur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan Baris Analisis Retur": {
+      "main": [
+        [
+          {
+            "node": "Tulis ke Sheet Analisis Retur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baca Tracker Klaim (Dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Baca Rekap Keuangan (Dashboard)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hybrid Risk Scoring & Routing": {
+      "main": [
+        [
+          {
+            "node": "Routing 3 Jalur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Vision AI": {
+      "main": [
+        [
+          {
+            "node": "Hybrid Risk Scoring & Routing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan Payload Gemini Vision": {
+      "main": [
+        [
+          {
+            "node": "Gemini Vision AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notif Gagal Validasi ke CS": {
+      "main": [
+        [
+          {
+            "node": "Catat Tracker (Gagal Validasi)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lolos Validasi Awal?": {
+      "main": [
+        [
+          {
+            "node": "Siapkan Payload Gemini Vision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notif Gagal Validasi ke CS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poka-Yoke Validasi & Histori": {
+      "main": [
+        [
+          {
+            "node": "Lolos Validasi Awal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cek Tracker Klaim": {
+      "main": [
+        [
+          {
+            "node": "Poka-Yoke Validasi & Histori",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Pesanan": {
+      "main": [
+        [
+          {
+            "node": "Cek Tracker Klaim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form Pengajuan Retur": {
+      "main": [
+        [
+          {
+            "node": "Lookup Pesanan",
             "type": "main",
             "index": 0
           }
